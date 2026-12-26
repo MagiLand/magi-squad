@@ -85,10 +85,15 @@ def test_files(root: Path) -> list[str]:
 
 
 def git(root: Path, *args: str) -> str:
-    return subprocess.run(
-        ["git", *args], cwd=root, check=True, capture_output=True,
-        text=True, encoding="utf-8", errors="surrogateescape", shell=False,
-    ).stdout
+    """What Git prints about the checkout at root."""
+    # The caller's Git variables may name another repository or index, so
+    # Git gets only those with settings, such as GIT_CONFIG_GLOBAL.
+    env = {name: value for name, value in os.environ.items()
+           if not name.startswith("GIT_") or name.startswith("GIT_CONFIG_")}
+    # Text mode would replace a carriage return in a file name.
+    return os.fsdecode(subprocess.run(
+        ["git", *args], cwd=root, env=env, check=True, capture_output=True,
+        shell=False).stdout)
 
 
 def changed_paths(root: Path) -> set[str]:
@@ -97,13 +102,14 @@ def changed_paths(root: Path) -> set[str]:
 
     Raise ValueError when there is no BASE or no merge base.
     """
-    ref = f"refs/remotes/{BASE}"
     try:
-        git(root, "rev-parse", "--verify", "--quiet", ref + "^{commit}")
+        # Unlike rev-parse, show-ref takes no other ref of a similar name.
+        base = git(root, "show-ref", "--verify", "--hash",
+                   f"refs/remotes/{BASE}").strip()
     except subprocess.CalledProcessError:
         raise ValueError(f"no {BASE} to compare with") from None
     try:
-        merge_base = git(root, "merge-base", "HEAD", ref).strip()
+        merge_base = git(root, "merge-base", "HEAD", base).strip()
     except subprocess.CalledProcessError:
         raise ValueError(f"HEAD and {BASE} have no merge base") from None
     listed = (git(root, "diff", "--name-only", "--no-renames", "-z",

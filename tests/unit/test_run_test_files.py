@@ -116,6 +116,12 @@ def file_lines(output: str) -> list[str]:
     return sorted(normalized(line) for line in FILE_LINE.findall(output))
 
 
+def contents(root: Path) -> dict[str, bytes]:
+    """Every file under root, with its content."""
+    return {path.relative_to(root).as_posix(): path.read_bytes()
+            for path in root.rglob("*") if path.is_file()}
+
+
 class RunnerFixture(unittest.TestCase):
     """A checkout of fixture test files with a copy of the runner."""
 
@@ -601,8 +607,11 @@ class SelectionTests(RunnerFixture):
             capture_output=True, shell=False)
 
     def git_environment(self) -> dict[str, str]:
-        return dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull,
-                    GIT_CONFIG_NOSYSTEM="1")
+        # The caller's Git variables may name another repository or index,
+        # which the fixtures would then change, or add settings and hooks.
+        return {**{name: value for name, value in os.environ.items()
+                   if not name.startswith("GIT_")},
+                "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
 
     def commit(self, message: str = "test: a commit") -> None:
         self.git("add", "--all")
@@ -614,6 +623,13 @@ class SelectionTests(RunnerFixture):
         self.commit()
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
+    def sibling(self) -> tuple[Path, dict[str, str]]:
+        """A copy of the checkout, and the variables that point Git at it."""
+        sibling = self.base / "sibling"
+        shutil.copytree(self.root, sibling)
+        return sibling, {"GIT_DIR": str(sibling / ".git"),
+                         "GIT_WORK_TREE": str(sibling)}
+
     def started_in_order(self, *arguments: str) -> list[str]:
         # With one job, each file ends before the next one starts.
         result = self.run_files("--jobs", "1", *arguments,
@@ -621,6 +637,43 @@ class SelectionTests(RunnerFixture):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return [line.partition(":")[0]
                 for line in FILE_LINE.findall(result.stdout)]
+
+    def test_a_callers_git_variables_reach_no_fixture(self) -> None:
+        self.write_module("tests/unit/test_unit.py", "pass")
+        self.start_branch()
+        sibling, repository = self.sibling()
+        before = contents(sibling)
+        template = self.base / "template"
+        template.mkdir()
+        (template / "marker").touch()
+        # Each of the two settings makes a commit fail.
+        for label, caller in {
+                "repository": repository,
+                "index": {"GIT_INDEX_FILE": str(sibling / ".git/index")},
+                "objects": {"GIT_OBJECT_DIRECTORY": str(
+                    sibling / ".git/objects")},
+                "template": {"GIT_TEMPLATE_DIR": str(template)},
+                "counted setting": {
+                    "GIT_CONFIG_COUNT": "1",
+                    "GIT_CONFIG_KEY_0": "commit.cleanup",
+                    "GIT_CONFIG_VALUE_0": "invalid"},
+                "passed setting": {
+                    "GIT_CONFIG_PARAMETERS": "'commit.cleanup'='invalid'"},
+        }.items():
+            with self.subTest(caller=label):
+                shutil.rmtree(self.root / ".git")
+                self.write_module("tests/unit/test_unit.py", "pass")
+                with mock.patch.dict(os.environ, caller):
+                    self.start_branch()
+                    self.write_sized("tests/unit/test_unit.py", 1)
+                    self.commit()
+                    self.assertEqual(self.started_in_order("--quick"),
+                                     ["tests/unit/test_unit.py"])
+                    result, _ = self.make_check()
+                self.assertEqual(result.returncode, 0,
+                                 result.stdout + result.stderr)
+                self.assertEqual(contents(sibling), before)
+                self.assertFalse((self.root / ".git/marker").exists())
 
     def test_files_start_in_order_of_size_largest_first(self) -> None:
         # Neither the paths nor the file names are in the order of size. The
@@ -687,6 +740,34 @@ class SelectionTests(RunnerFixture):
             "tests/integration/test_untracked.py",
             "tests/unit/test_unit.py"])
 
+    def test_quick_compares_the_checkout_that_holds_the_runner(self) -> None:
+        for name in ("changed", "unchanged"):
+            self.write_module(f"tests/integration/test_{name}.py", "pass")
+        self.start_branch()
+        # Nothing differs from the base in the sibling.
+        _, caller = self.sibling()
+        self.write_sized("tests/integration/test_changed.py", 1)
+        self.commit()
+        result = self.run_files("--quick", env=self.git_environment() | caller)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.ran(), {"tests.integration.test_changed"})
+
+    def test_quick_selects_a_changed_file_whatever_its_name(self) -> None:
+        # A name may hold a carriage return, which text mode would replace.
+        tracked, untracked, unchanged = (
+            f"tests/integration/test_{name}.py"
+            for name in ("tracked\rä", "untracked\rä", "unchanged\rä"))
+        self.write_module(tracked, "pass")
+        self.write_module(unchanged, "pass")
+        self.start_branch()
+        self.write_sized(tracked, 1)
+        self.write_module(untracked, "pass")
+        result = self.run_files("--quick", env=self.git_environment())
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.ran(), {
+            "tests.integration.test_tracked\rä",
+            "tests.integration.test_untracked\rä"})
+
     def test_quick_runs_nothing_without_a_base_to_compare_with(self) -> None:
         self.write_module("tests/unit/test_unit.py", "pass")
         self.start_branch()
@@ -698,6 +779,8 @@ class SelectionTests(RunnerFixture):
                  "HEAD and origin/main have no merge base"),
                 # A local branch of that name is not the remote's branch.
                 ("missing", ("-d", "refs/remotes/origin/main"),
+                 "no origin/main to compare with"),
+                ("namesake", ("refs/heads/refs/remotes/origin/main", "HEAD"),
                  "no origin/main to compare with")):
             with self.subTest(base=label):
                 self.git("update-ref", *update)
