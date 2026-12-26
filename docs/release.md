@@ -295,35 +295,57 @@ commit there. Look whether `main` has moved on since the merge:
 git log --oneline "$merge..origin/main"
 ```
 
-When this prints nothing, start the run from `main`:
+When this prints nothing, start the run from `main`, and keep the URL of the
+run, which `gh` prints:
 
 ```bash
-gh workflow run test.yml --repo MagiLand/magi-squad --ref main
+url=$(gh workflow run test.yml --repo MagiLand/magi-squad --ref main)
 ```
 
 When it prints a commit, `main` has moved on. Start the run from a temporary
 branch at the merge commit instead:
 
 ```bash
-git push origin "$merge:refs/heads/chore/release-run-v$version"
-gh workflow run test.yml --repo MagiLand/magi-squad \
-  --ref "chore/release-run-v$version"
+branch="chore/release-run-v$version"
+url=
+git push --force-with-lease="refs/heads/$branch:" \
+  origin "${merge}:refs/heads/$branch" &&
+  url=$(gh workflow run test.yml --repo MagiLand/magi-squad --ref "$branch")
 ```
 
-Then wait for the run at the merge commit:
+The lease makes Git refuse the push, and no run starts, when that branch
+already exists at another commit. Leave such a branch alone, and stop until
+the Developer decides. A branch that is already at the merge commit, for
+example from an earlier attempt, is used as it is.
+
+Then check that this run tests the merge commit, and wait for it:
 
 ```bash
-run=$(gh run list --repo MagiLand/magi-squad --workflow test.yml \
-  --event workflow_dispatch --commit "$merge" --limit 1 --json databaseId \
-  --jq '.[0].databaseId')
-gh run watch "${run:?no manual run at $merge yet}" \
-  --repo MagiLand/magi-squad --exit-status
+run=${url##*/}
+tested=$(gh run view "${run:?gh printed no URL of a run}" \
+  --repo MagiLand/magi-squad --json headSha --jq .headSha)
+if [ "$tested" = "$merge" ]; then
+  gh run watch "$run" --repo MagiLand/magi-squad --exit-status
+else
+  echo "run $run tests ${tested:-an unknown commit}, not $merge" >&2
+  false
+fi
 ```
 
-If the first command finds no run, the run has not started yet; wait a minute
-and repeat it. If it still finds none, `main` moved on before the run started,
-so the run tests another commit: start one from the temporary branch. Go on
-only when `gh run watch` exits 0. A job that was cancelled at its timeout
+When the run tests another commit, `main` moved on before the run started:
+start one from the temporary branch. When a run started but `gh` printed no
+URL, set `run` to the number of that new run, never of an earlier one, and
+repeat the commands from `tested=` on. This command lists the manual runs at
+the merge commit, each with its branch and the time at which it was created. A
+new run can take a minute to appear:
+
+```bash
+gh run list --repo MagiLand/magi-squad --workflow test.yml \
+  --event workflow_dispatch --commit "$merge" \
+  --json databaseId,createdAt,headBranch
+```
+
+Go on only when `gh run watch` exits 0. A job that was cancelled at its timeout
 without ever getting a runner points to a runner shortage, not a defect; rerun
 the failed jobs with
 `gh run rerun "$run" --repo MagiLand/magi-squad --failed` and watch again.
@@ -334,8 +356,13 @@ If you made the temporary branch, delete it once the run has ended and needs
 no rerun:
 
 ```bash
-git push origin --delete "chore/release-run-v$version"
+git push --force-with-lease="refs/heads/$branch:$merge" \
+  origin ":refs/heads/$branch"
 ```
+
+The lease makes Git refuse the deletion when the branch is no longer at the
+merge commit, because somebody else has moved or deleted it. Leave the branch
+then, and tell the Developer.
 
 ### Step 2. Tag the merge commit
 
