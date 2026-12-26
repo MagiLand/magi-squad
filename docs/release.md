@@ -222,7 +222,7 @@ the file has no top-level heading. It has these sections, in this order:
   marked unknown, and the known limitations are exactly the open issues
   labelled `bug`.
 - The checks at the head passed (`ci` in `magi-squad status --pr <N>
-  --json`).
+  --json`), or the review names them under `Required before merge:`.
 
 ## Review before merging
 
@@ -272,7 +272,7 @@ instructs, each step on the Developer's instruction. They are not part of the
 Implementer skill, whose work ends with its report after the merge. Run them
 in this order, in one shell, from the primary checkout, with `version` set.
 
-### Step 1. Wait for the run at the merge commit
+### Step 1. Run the tests at the merge commit
 
 Find the release pull request's merge commit on `main`: the first commit on
 `main` whose change against its first parent sets `__version__` to the
@@ -286,24 +286,83 @@ merge=$(git log --first-parent --format=%H \
 git show --no-patch --format='%H %s' "${merge:?no commit on main sets $version}"
 ```
 
-Then wait for the push run of the test workflow at that commit:
+A push to `main` starts no run, so start a run of the test workflow by hand.
+It includes the macOS jobs, which do not run on pull requests. The run must
+test exactly the merge commit, and a run started from `main` tests the newest
+commit there. Look whether `main` has moved on since the merge:
 
 ```bash
-run=$(gh run list --repo MagiLand/magi-squad --workflow test.yml \
-  --event push --commit "$merge" --limit 1 --json databaseId \
-  --jq '.[0].databaseId')
-gh run watch "${run:?no push run at $merge yet}" --repo MagiLand/magi-squad \
-  --exit-status
+git log --oneline "$merge..origin/main"
 ```
 
-The push run includes the macOS jobs and the `main-only` job, which do not
-run on pull requests. If the first command finds no run, the run has not
-started yet; wait a minute and repeat it. Go on only when `gh run watch`
-exits 0. A job that was cancelled at its timeout without ever getting a
-runner points to a runner shortage, not a defect; rerun the failed jobs with
+When this prints nothing, start the run from `main`, and keep the URL of the
+run, which `gh` prints:
+
+```bash
+url=$(gh workflow run test.yml --repo MagiLand/magi-squad --ref main)
+```
+
+When it prints a commit, `main` has moved on. Start the run from a temporary
+branch at the merge commit instead:
+
+```bash
+branch="chore/release-run-v$version"
+url=
+git push --force-with-lease="refs/heads/$branch:" \
+  origin "${merge}:refs/heads/$branch" &&
+  url=$(gh workflow run test.yml --repo MagiLand/magi-squad --ref "$branch")
+```
+
+The lease makes Git refuse the push, and no run starts, when that branch
+already exists at another commit. Leave such a branch alone, and stop until
+the Developer decides. A branch that is already at the merge commit, for
+example from an earlier attempt, is used as it is.
+
+Then check that this run tests the merge commit, and wait for it:
+
+```bash
+run=${url##*/}
+tested=$(gh run view "${run:?gh printed no URL of a run}" \
+  --repo MagiLand/magi-squad --json headSha --jq .headSha)
+if [ "$tested" = "$merge" ]; then
+  gh run watch "$run" --repo MagiLand/magi-squad --exit-status
+else
+  echo "run $run tests ${tested:-an unknown commit}, not $merge" >&2
+  false
+fi
+```
+
+When the run tests another commit, `main` moved on before the run started:
+start one from the temporary branch. When a run started but `gh` printed no
+URL, set `run` to the number of that new run, never of an earlier one, and
+repeat the commands from `tested=` on. This command lists the manual runs at
+the merge commit, each with its branch and the time at which it was created. A
+new run can take a minute to appear:
+
+```bash
+gh run list --repo MagiLand/magi-squad --workflow test.yml \
+  --event workflow_dispatch --commit "$merge" \
+  --json databaseId,createdAt,headBranch
+```
+
+Go on only when `gh run watch` exits 0. A job that was cancelled at its timeout
+without ever getting a runner points to a runner shortage, not a defect; rerun
+the failed jobs with
 `gh run rerun "$run" --repo MagiLand/magi-squad --failed` and watch again.
 Any other failure stops the release until the Developer decides how to fix
 it.
+
+If you made the temporary branch, delete it once the run has ended and needs
+no rerun:
+
+```bash
+git push --force-with-lease="refs/heads/$branch:$merge" \
+  origin ":refs/heads/$branch"
+```
+
+The lease makes Git refuse the deletion when the branch is no longer at the
+merge commit, because somebody else has moved or deleted it. Leave the branch
+then, and tell the Developer.
 
 ### Step 2. Tag the merge commit
 
@@ -401,8 +460,8 @@ package.
 ## 4. What a release does not do
 
 A release is not a release acceptance. A merged release pull request, a
-passing push run, a tag, and a release page establish the published version
-and its deterministic checks, not live behavior. Whether a release is
-accepted is the Developer's separate decision, made on the recorded evidence,
-as the [README](../README.md) and the
+passing run at the merge commit, a tag, and a release page establish the
+published version and its deterministic checks, not live behavior. Whether a
+release is accepted is the Developer's separate decision, made on the recorded
+evidence, as the [README](../README.md) and the
 [workflow verification](workflow-verification.md) document already say.
