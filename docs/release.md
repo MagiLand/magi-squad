@@ -125,7 +125,7 @@ Then finish as Step 5 describes, from `magi-squad --version` on, comparing
 each refused skill with the copy at the commit, for example:
 
 ```bash
-git show "$commit:src/magi_squad/skills/squad-implementer/SKILL.md" |
+git show "${commit}:src/magi_squad/skills/squad-implementer/SKILL.md" |
   diff ~/.agents/skills/squad-implementer/SKILL.md -
 ```
 
@@ -381,7 +381,7 @@ Publish the release from the tag, with the notes file at the tag as its
 text, so that the published notes are exactly the reviewed file:
 
 ```bash
-git show "v$version:docs/releases/v$version.md" |
+git show "v${version}:docs/releases/v${version}.md" |
   gh release create "v$version" --repo MagiLand/magi-squad --verify-tag \
     --latest --title "Magi Squad v$version" --notes-file -
 ```
@@ -446,7 +446,7 @@ expected when the release changed a skill. Compare each refused skill with
 the release's copy, for example:
 
 ```bash
-git show "v$version:src/magi_squad/skills/squad-implementer/SKILL.md" |
+git show "v${version}:src/magi_squad/skills/squad-implementer/SKILL.md" |
   diff ~/.agents/skills/squad-implementer/SKILL.md -
 ```
 
