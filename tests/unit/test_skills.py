@@ -5586,7 +5586,9 @@ class CheckpointSkillTests(unittest.TestCase):
              "wait. Report and wait as well when a conflict needs a choice "
              "outside the Task."),
             ("## 9. Manual", "## 10.",
-             "When that option continues the loop, it names the same budget:"),
+             "Every other option that you recommend here and that continues "
+             "the loop names the same budget. Recommend another option, and "
+             "say why, only when one of these holds: 1. you dispute"),
             ("## 9. Manual", "## 10.",
              "At a stop with `reason=budget`, record the decision that "
              "continues the loop only from an answer that names a closing "
@@ -5754,7 +5756,7 @@ class CheckpointSkillTests(unittest.TestCase):
             ("README.md", (
                 "`review_extension_step`", "`automatic_review_extensions`",
                 "`AGENT_SQUAD/0.5.0 EXTENDED budget=<n>`",
-                "`budget extend --as implementer",
+                "| `budget extend` |",
                 "Every review counts towards `max_review_passes`,")),
             ("GLOSSARY.md", ("**Checkpoint**:", "**Automatic extension**:")),
             ("docs/events.md", (

@@ -625,7 +625,7 @@ shipped command path.
 | `review post` | Publish or resume the formal review and findings. |
 | `thread open`, `thread reply`, `thread resolve` | Recover an anchor, post a disposition or verification, resolve a supported forge thread. |
 | `decision post`, `stop post` | Record Developer authority or stop the review loop. |
-| `budget extend --as implementer --pr <N> --body <file>` | Extend a used-up review budget by `review_extension_step` without a Developer decision, when `status` reports `checkpoint`; Implementer only. |
+| `budget extend` | Extend a used-up review budget by `review_extension_step` without a Developer decision, when `status` reports `checkpoint`; Implementer only. |
 | `handoff review-result`, `handoff stopped` | Deliver fixed notifications after the corresponding forge record exists. |
 | `events report` | Print review-loop figures from the local event store: one row per recorded pull request and one set of totals, for the configured repository or, with `--all-projects`, for every project. You run it, or an agent you ask; neither skill uses it. |
 

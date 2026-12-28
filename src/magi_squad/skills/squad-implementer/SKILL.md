@@ -1142,9 +1142,9 @@ about new blocking findings in the fixes. It recommends exactly one option: a
 closing pass with a budget of the reviews used plus `budget.extension_step` of
 `status --json`. In a closing pass the Reviewer verifies the fixes and reviews
 only the changes since the previous reviewed head, and defers any other finding that would block to a
-follow-up issue, which holds the PR for the Developer's review. Recommend
-another option, and say why, only when one of these holds. When that option
-continues the loop, it names the same budget:
+follow-up issue, which holds the PR for the Developer's review. Every other
+option that you recommend here and that continues the loop names the same
+budget. Recommend another option, and say why, only when one of these holds:
 
 1. you dispute an open finding, or an open finding needs a Developer
    decision;
