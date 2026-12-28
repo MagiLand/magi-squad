@@ -86,6 +86,10 @@ PATTERNS = {
         rf"{re.escape(TAG)} LOCAL_CI head=(?P<head>{SHA})"
         r" result=(?P<result>passed|failed)"
     ),
+    # An automatic extension of the review budget (§7.1, #241).
+    "extension": re.compile(
+        rf"{re.escape(TAG)} EXTENDED budget=(?P<budget>{NUMBER})"
+    ),
     "note": re.compile(rf"{re.escape(TAG)} NOTE role=(?P<role>implementer)"),
     "finding": re.compile(
         rf"\[(?P<finding>{FINDING_ID})\]"
@@ -151,6 +155,8 @@ def render_line(kind: str, **fields: object) -> str:
             f'{TAG} LOCAL_CI head={fields["head"]}'
             f' result={fields["result"]}'
         )
+    elif kind == "extension":
+        line = f'{TAG} EXTENDED budget={fields["budget"]}'
     elif kind == "note":
         line = f'{TAG} NOTE role={fields["role"]}'
     elif kind == "finding":
@@ -854,8 +860,9 @@ def derive(
             "decision": developers,
             "stop": {reviewer, implementer},
             # The Implementer identity alone, whatever developer_accounts
-            # says: the line reports what its command did (#236).
+            # says: each line reports what its command did (#236, #241).
             "local_ci": {implementer},
+            "extension": {implementer},
         }
         if (
             parsed.kind not in kinds
@@ -871,9 +878,12 @@ def derive(
 
     decisions = []
     stops = []
+    extensions = []
     local_result = None
     for comment in sorted(snapshot.conversation, key=order):
-        parsed = tagged(comment, {"decision", "stop", "local_ci"})
+        parsed = tagged(
+            comment, {"decision", "stop", "local_ci", "extension"}
+        )
         if parsed and parsed.kind == "local_ci":
             # Reported only: no gate, next action, approval condition, or
             # budget reads it (§7.9, #236).
@@ -883,6 +893,13 @@ def derive(
                     "created_at": comment.created_at,
                     "result": parsed.fields["result"],
                 }
+        elif parsed and parsed.kind == "extension":
+            # No decision: it lifts no stop, settles no question, and leaves
+            # a standing merge instruction and a closing pass alone (#241).
+            extensions.append({
+                **evidence_dict(comment),
+                "budget": int(parsed.fields["budget"]),
+            })
         elif parsed:
             entry = {**evidence_dict(comment), **parsed.fields}
             if parsed.kind == "decision":
@@ -1269,9 +1286,14 @@ def derive(
             " --task <same-task-file> --body <decision-file>",
         )
     used = len(reviews)
-    effective = next(
-        (d["budget"] for d in reversed(decisions) if "budget" in d),
-        config.max_review_passes,
+    budget_decisions = [d for d in decisions if "budget" in d]
+    budgets = sorted([*budget_decisions, *extensions], key=order)
+    effective = budgets[-1]["budget"] if budgets else config.max_review_passes
+    # A budget that the Developer set is a limit: no automatic extension
+    # follows it (§7.8, #241).
+    extension_available = (
+        not budget_decisions
+        and len(extensions) < config.automatic_extensions
     )
     implementation = next(
         (w for w in worktrees if w.branch == f"refs/heads/{pr.head_branch}"),
@@ -1360,10 +1382,9 @@ def derive(
          and not gates["needs_decision"]),
         ("approved", approved),
         ("stopped", gates["stopped"]),
-        (
-            "needs_decision",
-            gates["needs_decision"] or gates["budget_exhausted"],
-        ),
+        ("needs_decision", gates["needs_decision"]),
+        ("checkpoint", gates["budget_exhausted"] and extension_available),
+        ("needs_decision", gates["budget_exhausted"]),
         ("open_threads", gates["unanchored_findings"]),
         ("address_findings", gates["unaddressed_findings"]),
         (
@@ -1387,6 +1408,10 @@ def derive(
         ],
         "needs_decision": [
             "a Developer decision or budget extension is required"
+        ],
+        "checkpoint": [
+            "the review budget is used up and an automatic extension is"
+            " available"
         ],
         "open_threads": ["a blocking finding has no root comment"],
         "address_findings": [
@@ -1458,10 +1483,13 @@ def derive(
         "decisions": decisions,
         "general_decisions": general_decisions,
         "stops": stops,
+        "extensions": extensions,
         "budget": {
             "effective": effective,
             "used": used,
             "remaining": effective - used,
+            "extension_step": config.extension_step,
+            "automatic_extension_available": extension_available,
         },
         "gates": gates,
         "approval": {"approved": approved, "reasons": approval_reasons},

@@ -1044,6 +1044,7 @@ class GrammarTests(unittest.TestCase):
             render_line("review", pr=1, head=H, base=A, verdict="approved"),
             render_line("decision", finding="REV-1", budget=4),
             render_line("stop", head=H, reason="design"),
+            render_line("extension", budget=6),
             render_line(
                 "finding",
                 finding="REV-1",
@@ -1070,9 +1071,18 @@ class GrammarTests(unittest.TestCase):
                 ),
                 render_line("verification", verification="not-fixed"),
             ],
-            lines[4:],
+            lines[5:],
         )
+        self.assertEqual(lines[3], "AGENT_SQUAD/0.5.0 EXTENDED budget=6")
+        for malformed in ("EXTENDED", "EXTENDED budget=", "EXTENDED budget=0",
+                          "EXTENDED budget=06", "EXTENDED budget=-6",
+                          "EXTENDED budget=six", "extended budget=6",
+                          "EXTENDED finding=none budget=6"):
+            with self.subTest(malformed=malformed):
+                with self.assertRaises(MagiSquadError):
+                    parse_line(f"AGENT_SQUAD/0.5.0 {malformed}")
         for kind, fields in (
+            ("extension", {"budget": 0}),
             ("disposition", {"disposition": "fixed"}),
             ("disposition", {"disposition": "rejected", "sha": J}),
             ("disposition", {"disposition": "accepted"}),
@@ -1337,6 +1347,253 @@ class SubmittedDraftTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in state["reviews"]], [10])
         self.assertIn("listed by more than one tagged review",
                       " ".join(d["detail"] for d in state["diagnostics"]))
+
+
+def extension(ident: int, budget: int = 6, author: str = "dev") -> Evidence:
+    return evidence(
+        ident,
+        render_line("extension", budget=budget) + "\n\nNo common cause.",
+        author,
+    )
+
+
+def used_up() -> dict[str, Snapshot]:
+    """A PR with three reviews in each case of the Developer's decision on
+    the reach of an automatic extension (#241): another review is needed,
+    and nothing waits for the Developer."""
+    two = (review(8), review(9))
+    changes = (*two, review(10, "changes_requested",
+                            findings="REV-1 [blocking] Finding"))
+    line = "Decision record: kind={} recommendation=followed\n\nGo on."
+    stop = evidence(12, render_line("stop", head=H, reason="repeat"))
+    return {
+        "changes requested": snapshot(reviews=changes, comments=(root(),)),
+        "changes requested, fixed and pushed": snapshot(
+            reviews=changes, head=J,
+            comments=(root(), reply(12, f"DISPOSITION fixed {J}\n\nDone."))),
+        "base moved after an approval": snapshot(
+            reviews=(*two, review(10)), head=J),
+        "Task amended after an approval": snapshot(
+            reviews=(*two, review(10)), conversation=(decision(
+                13, body=line.format("task-amendment") + "\n\n" + TASK),)),
+        "needs_human answered": snapshot(
+            reviews=(*two, review(10, "needs_human")),
+            conversation=(decision(13, body=line.format("answer")),)),
+        "stop continued without a budget": snapshot(
+            reviews=changes, comments=(root(),), conversation=(
+                stop, decision(13, body=line.format("continuation")))),
+    }
+
+
+class AutomaticExtensionTests(unittest.TestCase):
+    """The checkpoint and the EXTENDED line (§7.8, §7.9, #241)."""
+
+    def budget(self, s: Snapshot, **fields: int) -> dict:
+        return derive_state(
+            s, configuration=replace(config(), **fields))["budget"]
+
+    def test_each_used_up_budget_gives_a_checkpoint(self) -> None:
+        for name, s in used_up().items():
+            with self.subTest(case=name):
+                state = derive_state(s)
+                self.assertEqual(state["diagnostics"], [])
+                self.assertEqual(state["next_action"], "checkpoint")
+                self.assertEqual(state["reasons"], [
+                    "the review budget is used up and an automatic extension"
+                    " is available"])
+                # No gate changes, so a launch goes on refusing.
+                self.assertTrue(state["gates"]["budget_exhausted"])
+                self.assertEqual(state["extensions"], [])
+                self.assertEqual(state["budget"], {
+                    "effective": 3, "used": 3, "remaining": 0,
+                    "extension_step": 3,
+                    "automatic_extension_available": True,
+                })
+
+    def test_without_extensions_each_case_needs_a_decision(self) -> None:
+        without = replace(config(), automatic_review_extensions=0)
+        for name, s in used_up().items():
+            with self.subTest(case=name):
+                state = derive_state(s, configuration=without)
+                self.assertEqual(state["next_action"], "needs_decision")
+                self.assertEqual(state["reasons"], [
+                    "a Developer decision or budget extension is required"])
+                self.assertFalse(
+                    state["budget"]["automatic_extension_available"])
+
+    def test_an_extension_opens_the_budget_in_each_case(self) -> None:
+        after = {
+            "changes requested": "address_findings",
+            "changes requested, fixed and pushed": "launch_review",
+            "base moved after an approval": "launch_review",
+            "Task amended after an approval": "launch_review",
+            "needs_human answered": "launch_review",
+            "stop continued without a budget": "address_findings",
+        }
+        for name, s in used_up().items():
+            with self.subTest(case=name):
+                extended = replace(
+                    s, conversation=(*s.conversation, extension(20)))
+                state = derive_state(extended)
+                self.assertEqual(state["next_action"], after[name])
+                self.assertFalse(state["gates"]["budget_exhausted"])
+                self.assertEqual(state["budget"], {
+                    "effective": 6, "used": 3, "remaining": 3,
+                    "extension_step": 3,
+                    "automatic_extension_available": False,
+                })
+                self.assertEqual(state["extensions"], [{
+                    "id": 20, "author": "dev",
+                    "created_at": "2026-01-01T00:00:20Z",
+                    "body": extension(20).body, "budget": 6,
+                }])
+                self.assertEqual(state["diagnostics"], [])
+
+    def test_a_question_or_a_stop_comes_before_the_checkpoint(self) -> None:
+        asked = replace(used_up()["needs_human answered"], conversation=())
+        stopped = used_up()["stop continued without a budget"]
+        stopped = replace(stopped, conversation=stopped.conversation[:1])
+        for s, action in ((asked, "needs_decision"), (stopped, "stopped")):
+            with self.subTest(action=action):
+                state = derive_state(s)
+                self.assertTrue(state["gates"]["budget_exhausted"])
+                self.assertTrue(
+                    state["budget"]["automatic_extension_available"])
+                self.assertEqual(state["next_action"], action)
+                # The line is no decision: it answers and lifts nothing.
+                extended = replace(
+                    s, conversation=(*s.conversation, extension(20)))
+                self.assertEqual(
+                    derive_state(extended)["next_action"], action)
+
+    def test_the_checkpoint_comes_before_the_open_findings(self) -> None:
+        unanchored = snapshot(reviews=(review(10, "changes_requested",
+                                              findings="REV-1 [blocking] A",
+                                              fallback="[REV-1][blocking]"
+                                              "[tests] A\n\n" + FINDING_BODY),
+                                       ))
+        for name, s, options in (
+            ("open_threads", unanchored, {}),
+            ("address_findings", snapshot(
+                reviews=(review(10, "changes_requested",
+                                findings="REV-1 [blocking] Finding"),),
+                comments=(root(),)), {}),
+            ("push", snapshot(), {"local_head": J}),
+        ):
+            with self.subTest(before=name):
+                self.assertEqual(
+                    derive_state(s, **options)["next_action"], name)
+                one = replace(config(), max_review_passes=1)
+                if name == "push":
+                    s = snapshot(reviews=(review(10),))
+                self.assertEqual(
+                    derive_state(s, configuration=one,
+                                 **options)["next_action"], "checkpoint")
+
+    def test_an_approved_or_finished_pr_has_no_checkpoint(self) -> None:
+        three = (review(8), review(9), review(10))
+        instruction = decision(2, body=MERGE_INSTRUCTION)
+        optional = (*three[:2], review(
+            10, findings="REV-1 [optional] Finding"))
+        for s, action in (
+            (snapshot(reviews=three), "approved"),
+            (snapshot(reviews=three, conversation=(instruction,)), "merge"),
+            (snapshot(reviews=optional,
+                      comments=(root(severity="optional"),)),
+             "address_findings"),
+            (snapshot(reviews=three, head=J, merged=True), "merged"),
+            (snapshot(reviews=three, head=J, closed=True), "closed"),
+        ):
+            with self.subTest(action=action):
+                state = derive_state(s)
+                self.assertEqual(state["next_action"], action)
+                self.assertTrue(state["gates"]["budget_exhausted"])
+
+    def test_the_latest_budget_wins_in_both_orders(self) -> None:
+        for conversation, effective in (
+            ((decision(20, budget=9), extension(21)), 6),
+            ((extension(20), decision(21, budget=9)), 9),
+            ((extension(20), decision(21, budget=4)), 4),
+            ((extension(20, 6), extension(21, 7)), 7),
+            # Decisions without a budget change nothing.
+            ((extension(20), decision(21)), 6),
+            # The forge's times decide, not the order of the read.
+            ((decision(21, budget=9), extension(20)), 9),
+        ):
+            with self.subTest(conversation=[e.body for e in conversation]):
+                state = derive_state(snapshot(
+                    reviews=(review(10),), conversation=conversation))
+                self.assertEqual(state["budget"]["effective"], effective)
+        # Equal times: the higher forge ID is the later one.
+        same = replace(extension(21), created_at=evidence(20, "").created_at)
+        self.assertEqual(self.budget(snapshot(
+            conversation=(same, decision(20, budget=9))))["effective"], 6)
+
+    def test_when_an_automatic_extension_is_available(self) -> None:
+        for conversation, limit, available in (
+            ((), 1, True),
+            ((), 0, False),
+            ((extension(20),), 1, False),
+            ((extension(20),), 2, True),
+            ((extension(20), extension(21, 9)), 2, False),
+            # The setting can be lowered below what a PR has used.
+            ((extension(20),), 0, False),
+            ((decision(20),), 1, True),
+            ((decision(20, budget=9),), 1, False),
+            ((decision(20, budget=9),), 5, False),
+            # A budget that a finding's decision carries counts as well.
+            ((decision(20, finding="REV-1", budget=9),), 1, False),
+        ):
+            with self.subTest(conversation=[e.body for e in conversation],
+                              limit=limit):
+                # Also without any review: it says nothing about the budget.
+                budget = self.budget(
+                    snapshot(conversation=conversation),
+                    automatic_review_extensions=limit)
+                self.assertEqual(
+                    budget["automatic_extension_available"], available)
+        self.assertEqual(
+            self.budget(snapshot(), review_extension_step=5)[
+                "extension_step"], 5)
+
+    def test_only_the_implementer_extends(self) -> None:
+        s = used_up()["changes requested"]
+        baseline = derive_state(s)
+        for author in ("human", "reviewer", "stranger"):
+            with self.subTest(author=author):
+                state = derive_state(
+                    replace(s, conversation=(extension(20, author=author),)))
+                self.assertEqual(
+                    state.pop("diagnostics"), [{
+                        "kind": "unauthorized", "id": 20,
+                        "detail": f"extension is not valid here for {author}",
+                        "repair": None}])
+                self.assertEqual(state, {k: v for k, v in baseline.items()
+                                         if k != "diagnostics"})
+        # Nor does the line count anywhere but in the conversation.
+        state = derive_state(replace(
+            s, comments=(*s.comments, reply(20, extension(20).body))))
+        self.assertEqual(state["extensions"], [])
+        self.assertEqual(state["diagnostics"][0]["kind"], "unauthorized")
+
+    def test_an_extension_is_no_decision(self) -> None:
+        budget_stop = evidence(12, render_line("stop", head=H,
+                                               reason="budget"))
+        closing = decision(13, budget=5, body=(
+            "Decision record: kind=closing-pass recommendation=followed"
+            "\n\nGo on."))
+        s = replace(used_up()["changes requested"], conversation=(
+            budget_stop, closing, decision(14, body=MERGE_INSTRUCTION)))
+        baseline = derive_state(s)
+        self.assertIsNotNone(baseline["closing_pass"])
+        self.assertIsNotNone(baseline["merge_instruction"])
+        state = derive_state(
+            replace(s, conversation=(*s.conversation, extension(20))))
+        for key in ("closing_pass", "merge_instruction", "decisions",
+                    "general_decisions", "stops", "effective_task",
+                    "merge_hold", "diagnostics"):
+            with self.subTest(key=key):
+                self.assertEqual(state[key], baseline[key])
 
 
 class DerivedStateTests(unittest.TestCase):
@@ -1736,7 +1993,12 @@ class DerivedStateTests(unittest.TestCase):
             ),
         )
         s = snapshot(reviews=reviews, comments=(root(),))
-        self.assertEqual(derive_state(s)["next_action"], "needs_decision")
+        self.assertEqual(derive_state(s)["next_action"], "checkpoint")
+        without = replace(config(), automatic_review_extensions=0)
+        self.assertEqual(
+            derive_state(s, configuration=without)["next_action"],
+            "needs_decision",
+        )
         stop = evidence(
             12, render_line("stop", head=H, reason="budget"), "dev"
         )

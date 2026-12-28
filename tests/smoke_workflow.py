@@ -48,6 +48,12 @@ def run_scenario(fixture: type[ForgeFixture]) -> dict:
     with fixture() as f:
         roots.append(f.root)
         initialize(f)
+        # Steps 7 and 8 show a budget stop and the Developer's extension, so
+        # this scenario turns the automatic ones off (#241).
+        config_path = f.repo / ".agent-squad/config.json"
+        config = json.loads(config_path.read_text())
+        config["automatic_review_extensions"] = 0
+        config_path.write_text(json.dumps(config))
         diagnosed = f.cli("doctor")
         assert diagnosed["ok"]
         checks = {d["check"] for d in diagnosed["diagnostics"]}
@@ -240,6 +246,8 @@ def run_scenario(fixture: type[ForgeFixture]) -> dict:
             "effective": 4,
             "used": 4,
             "remaining": 0,
+            "extension_step": 3,
+            "automatic_extension_available": False,
         }
         assert approved["optional_findings"][0]["disposition"]["value"] == (
             "rejected"
@@ -271,8 +279,6 @@ def run_scenario(fixture: type[ForgeFixture]) -> dict:
             model["issues"]["1"], id=2, number=2, state="open",
         )
         f.save_model(model)
-        config_path = f.repo / ".agent-squad/config.json"
-        config = json.loads(config_path.read_text())
         config["merge_method"] = "squash"
         config_path.write_text(json.dumps(config))
         review_base = f.git("rev-parse", "origin/main")
