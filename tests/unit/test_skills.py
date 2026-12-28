@@ -454,6 +454,19 @@ def extension_link(destination: str) -> str:
     return ", [#241](https://github.com/MagiLand/magi-squad/issues/241)"
 
 
+# #257: the rows of the specification's section 2.1 that end with its link.
+LASTING_ROWS = (
+    "§3.8", "§4.1", "§4.2", "§7.2", "§7.6", "§7.10", "§12.2", "§16.1", "§20",
+)
+
+
+def lasting_link(destination: str) -> str:
+    """What #257 added at the end of a row, before its closing bar."""
+    if destination not in LASTING_ROWS:
+        return ""
+    return ", [#257](https://github.com/MagiLand/magi-squad/issues/257)"
+
+
 # #205: paragraphs 2 to 6 of the severity block, word for word.
 SEVERITY_WEIGH = (
     "A finding is blocking when it would be wrong to merge the reviewed "
@@ -802,7 +815,8 @@ class CiResultSkillTests(unittest.TestCase):
                     + reach_link(destination)
                     + rename_link(destination)
                     + owner_link(destination)
-                    + extension_link(destination) + " |"))
+                    + extension_link(destination)
+                    + lasting_link(destination) + " |"))
         spec = flat(spec_raw)
         history = section(spec, "## 20. Decision History", "# Appendix A")
         entry = section(
@@ -2632,16 +2646,17 @@ class FollowUpTitleSkillTests(unittest.TestCase):
             return re.sub(r"\]\([^)]*\)", "]", lines[0].split(" | ")[-1])
         for destination, tail in (
                 ("§4.2", "[#144], [#207], [#203], [#216], [#236], [#128],"
-                 " [#241] |"),
+                 " [#241], [#257] |"),
                 ("§7.5", "[#197], [#205], [#225] |"),
                 ("§12.2", "[#197], [#205], [#207], [#203], [#214], [#216],"
-                 " [#225], [#235], [#236], [#234], [#128], [#241] |"),
+                 " [#225], [#235], [#236], [#234], [#128], [#241],"
+                 " [#257] |"),
                 ("§12.3", "[#197], [#205], [#202], [#195], [#225],"
                  " [#235], [#236], [#241] |"),
                 ("§20", "[#197], [#205], [#200], [#202], [#207], [#203],"
                  " [#198], [#214], [#211], [#216], [#228], [#195],"
                  " [#225], [#235], [#236], [#234], [#245], [#128],"
-                 " [#241] |")):
+                 " [#241], [#257] |")):
             with self.subTest(destination=destination):
                 self.assertTrue(row(destination).endswith(tail))
         history = section(self.spec, "## 20. Decision History",
@@ -2810,7 +2825,7 @@ class FindingDecisionStopSkillTests(unittest.TestCase):
     def test_the_other_rows_of_the_provenance_map_record_it(self) -> None:
         spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
         for destination, tail in (
-                ("§7.6", "[#147], [#197], [#214], [#241] |"),
+                ("§7.6", "[#147], [#197], [#214], [#241], [#257] |"),
                 ("§7.7", "[#147], [#197], [#214], [#234], [#241] |"),
                 ("§7.9", "[#180], [#197], [#214], [#225], [#235], [#236],"
                  " [#128], [#241] |"),
@@ -3240,7 +3255,8 @@ class OtherHeadsSkillTests(unittest.TestCase):
                     + reach_link(destination)
                     + rename_link(destination)
                     + owner_link(destination)
-                    + extension_link(destination) + " |"))
+                    + extension_link(destination)
+                    + lasting_link(destination) + " |"))
         # No other row names this change.
         self.assertEqual(sum(
             "issues/216)" in line for line in self.spec_raw.splitlines()
@@ -3805,7 +3821,8 @@ class ReaderSkillTests(unittest.TestCase):
                     + reach_link(destination)
                     + rename_link(destination)
                     + owner_link(destination)
-                    + extension_link(destination) + " |"))
+                    + extension_link(destination)
+                    + lasting_link(destination) + " |"))
         self.assertEqual(sum(
             "issues/195)" in line for line in self.spec_raw.splitlines()
             if line.startswith("| [§")), 7)
@@ -4128,7 +4145,8 @@ class EvidenceAndDecidedSkillTests(unittest.TestCase):
                     + reach_link(destination)
                     + rename_link(destination)
                     + owner_link(destination)
-                    + extension_link(destination) + " |"))
+                    + extension_link(destination)
+                    + lasting_link(destination) + " |"))
         self.assertEqual(raw.count(
             "\n**Dispositions `evidence` and `decided` in v1.0.0.** "), 1)
 
@@ -4527,7 +4545,8 @@ class EarlyStartSkillTests(unittest.TestCase):
                     + reach_link(destination)
                     + rename_link(destination)
                     + owner_link(destination)
-                    + extension_link(destination) + " |"))
+                    + extension_link(destination)
+                    + lasting_link(destination) + " |"))
         # No other row names this change.
         self.assertEqual(sum(
             "issues/235)" in line for line in self.spec_raw.splitlines()
@@ -4922,7 +4941,8 @@ class LocalCISkillTests(unittest.TestCase):
                     local_ci_link("§9") + reach_link(destination)
                     + rename_link(destination)
                     + owner_link(destination)
-                    + extension_link(destination) + " |"))
+                    + extension_link(destination)
+                    + lasting_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**A local CI run may stand in for waiting checks in v1.0.0.**",
@@ -5056,12 +5076,14 @@ class CriterionReachSkillTests(unittest.TestCase):
             "Deliver an issue in stages, one PR each,", paragraphs)
         self.assert_each((
             "In that case do not draft or present a Task; start the work and "
-            "let `pr create` copy the issue without rewording. The one "
-            "exception is a wording that the Developer approves under the "
-            "check of its criteria below.",
+            "let `pr create` copy the issue without rewording. There are two "
+            "exceptions, both below: a wording that the Developer approves "
+            "under the check of its criteria, and an answer about a lasting "
+            "effect that changes what to build.",
             "Before coding ask only about a question the issue leaves open "
-            "that would change the result. The one exception is the question "
-            "about a criterion that the check above calls for.",
+            "that would change the result. There are two exceptions: the "
+            "question about a criterion and the question about a lasting "
+            "effect, when a check above calls for them.",
         ), " ".join(paragraphs))
 
     def test_section_5_asks_at_the_second_not_fixed(self) -> None:
@@ -5104,16 +5126,18 @@ class CriterionReachSkillTests(unittest.TestCase):
         rule_1 = section(self.rules, "1. **Task statement",
                          "2. **Implementation workflow")
         self.assert_each((
-            "the issue is the Task: do not draft or present one, with one "
-            "exception, a wording that the Developer approves under the "
-            "check of its criteria below (#234).",
+            "the issue is the Task: do not draft or present one, with two "
+            "exceptions, both below: a wording that the Developer approves "
+            "under the check of its criteria (#234), and an answer about a "
+            "lasting effect that changes what to build (#257).",
             "best effort is enough there. " + REACH_RULE + " This holds for "
             "a drafted Task and for an amended one (rule 7, #234). "
             + COPIED_TASK_CHECK.replace("section 2", "rule 2").replace(
                 "section 7", "rule 7")
             + " Ask only about unanswered questions changing the result, "
-            "with one exception, the question about a criterion that this "
-            "check calls for;",
+            "with two exceptions, the question about a criterion and the "
+            "question about a lasting effect, when a check of this rule "
+            "calls for them;",
         ), rule_1)
         self.assertIn(
             "after `NOT FIXED`, the Implementer supplies a new disposition; "
@@ -5186,12 +5210,15 @@ class CriterionReachSkillTests(unittest.TestCase):
         self,
     ) -> None:
         self.assert_each((
-            "The Implementer then does not draft or present a Task, with one "
-            "exception: a wording that the Developer approves under the "
-            "check of its criteria (§12.2 rule 1, #234).",
+            "The Implementer then does not draft or present a Task, with two "
+            "exceptions: a wording that the Developer approves under the "
+            "check of its criteria (§12.2 rule 1, #234), and an answer about "
+            "a lasting effect that changes what to build (§12.2 rule 1, "
+            "#257).",
             "Ask only about an open question that would change the result, "
-            "with one exception: the question about a criterion that this "
-            "check calls for;",
+            "with two exceptions: the question about a criterion and the "
+            "question about a lasting effect, when a check of §12.2 rule 1 "
+            "calls for them;",
         ), section(self.spec, "### 7.2 PR body", "### 7.3 Formal review"))
         self.assertIn(
             "as kind `closing-pass` when the Developer chooses a closing "
@@ -5242,7 +5269,8 @@ class CriterionReachSkillTests(unittest.TestCase):
                 self.assertTrue(row.endswith(
                     reach_link("§20") + rename_link(destination)
                     + owner_link(destination)
-                    + extension_link(destination) + " |"))
+                    + extension_link(destination)
+                    + lasting_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**A criterion states its reach, and a second `NOT FIXED` asks "
@@ -5282,7 +5310,8 @@ class RenameTests(unittest.TestCase):
             destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
             self.assertTrue(row.endswith(
                 rename_link("§20") + owner_link(destination)
-                + extension_link(destination) + " |"))
+                + extension_link(destination)
+                + lasting_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**The project is renamed to Magi Squad in v1.0.0.**", "\0")
@@ -5487,7 +5516,8 @@ class OwnerSkillTests(unittest.TestCase):
             destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
             self.assertTrue(row.endswith(
                 owner_link("§20").removeprefix(", ")
-                + extension_link(destination) + " |"))
+                + extension_link(destination)
+                + lasting_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**Several named Implementers in one repository in v1.0.0.**",
@@ -5732,9 +5762,10 @@ class CheckpointSkillTests(unittest.TestCase):
             with self.subTest(row=row[:20]):
                 link = extension_link("§20")
                 alone = "§18.3" in row[:10]
+                destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
                 self.assertTrue(row.endswith(
                     (" | " + link.removeprefix(", ") if alone else link)
-                    + " |"))
+                    + lasting_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**The review budget is extended once without asking in "
@@ -5768,6 +5799,449 @@ class CheckpointSkillTests(unittest.TestCase):
             for rule in rules:
                 with self.subTest(document=name, rule=rule):
                     self.assertIn(rule, text)
+
+
+# #257: specification section 3.8 without its heading, as the issue gives it,
+# one string for each paragraph.
+LASTING_SPEC = (
+    "The Developer decides about effects, not about possible defects: "
+    "finding defects is the job of the review. A change has a *lasting "
+    "effect* when, working as written, it has one of these four kinds of "
+    "effect (#257):",
+    "| Kind | Meaning | What the Developer does |\n"
+    "| --- | --- | --- |\n"
+    "| Small harm | A revert does not undo it. `low`: the person affected "
+    "can put it right alone within minutes, or nobody needs what is lost. "
+    "`medium`: somebody else has to repair it, or nobody would notice | Is "
+    "shown the effect with its level. Nothing waits |\n"
+    "| Serious harm | A revert does not undo it, and work or accounts are "
+    "lost, somebody gains access, something is sent outside, or money is "
+    "spent. A change that *deletes real user data*, which means that it "
+    "removes or overwrites something users made without the user asking for "
+    "it, is always of this kind | Decides once, with the Task |\n"
+    "| Changed design rule | The change departs from a rule that the "
+    "repository's specification, design documents, or decision records "
+    "state, or that the Developer decided. A sentence that only describes "
+    "how something works today is no such rule | Decides once, with the Task "
+    "|\n"
+    "| Changed guard | The change alters a check that the agents' work must "
+    "pass, such as a CI job or a lint rule, a condition for a review or a "
+    "merge, or what an agent may do. Tests of the change's own behaviour do "
+    "not count | Decides once, with the Task |",
+    "The first two kinds are *permanent effects*. Data that can be computed "
+    "again is not lost. An agent that is not sure which kind or level "
+    "applies takes the more serious one.",
+    "**The decision.** The question gives five things: the question itself; "
+    "its kind, which is why it is the Developer's; the recommended option; "
+    "what happens when that option turns out wrong; and the way back. A "
+    "drafted or amended Task records each decision as an entry of a numbered "
+    "part “Decisions (Developer)”: what is decided, the options not chosen, "
+    "and then “**Lasting effect:**” with the kind, “**If wrong:**”, and "
+    "“**Way back:**”. The question that asks for the approval of a Task "
+    "repeats these entries.",
+    "**When a decision covers an effect.** The issue, a Developer comment, "
+    "the start instruction, or, once the PR exists, a decision on it names "
+    "the effect itself, not only the work that causes it, and asks for it. "
+    "The entry form is not needed for that. A choice that the issue or a "
+    "triage comment gives as triage's own is not a decision of the "
+    "Developer. A decision also covers each choice inside it that does not "
+    "make the effect reach further, for example to more data, to another "
+    "agent, or to another check.",
+    "**The look at the finished change.** For a changed guard, and for a "
+    "change that deletes real user data, the Developer also looks once at "
+    "the finished change before it takes effect. Where the "
+    "review-before-merge rule holds the PR (§12.2 rule 8), the Developer's "
+    "review before the merge is that look. Where that rule does not hold the "
+    "PR, no look is arranged yet "
+    "([#260](https://github.com/MagiLand/magi-squad/issues/260)). This "
+    "section changes neither that rule nor the release of a hold (§7.10).",
+)
+# #257: the paragraphs of the Implementer skill, word for word as the issue
+# gives them, for each section that has some.
+LASTING_SECTION_1 = (
+    "A change can have a *lasting effect*. Judge what the change does when "
+    "it works as written; what a defect in it could do is for the review. "
+    "There are four kinds:",
+    "- **Small harm:** a revert does not undo it, and it is `low` or "
+    "`medium`. It is `low` when the person affected can put it right alone "
+    "within minutes, or nobody needs what is lost. It is `medium` when "
+    "somebody else has to repair it, or nobody would notice. - **Serious "
+    "harm:** a revert does not undo it, and work or accounts are lost, "
+    "somebody gains access, something is sent outside, or money is spent. A "
+    "change that deletes real user data is always of this kind: it removes "
+    "or overwrites something users made, without the user asking for it. - "
+    "**Changed design rule:** the change departs from a rule that the "
+    "repository's specification, design documents, or decision records "
+    "state, or that the Developer decided. A sentence that only describes "
+    "how something works today is no such rule. - **Changed guard:** the "
+    "change alters a check that the agents' work must pass, such as a CI job "
+    "or a lint rule, a condition for a review or a merge, or what an agent "
+    "may do. Tests of the change's own behaviour do not count.",
+    "Data that can be computed again is not lost. When you are not sure "
+    "which kind or level applies, take the more serious one. The Developer "
+    "decides about the last three kinds once, with the Task. Ask for such a "
+    "decision in this form: the question; its kind, which is why it is the "
+    "Developer's; the option you recommend; what happens when that option "
+    "turns out wrong; and the way back. A small harm needs no decision, and "
+    "nothing waits for it: state it with its level under “Known limitations” "
+    "in the report.",
+    "In a Task you draft or amend, each such decision is an entry of a "
+    "numbered part “Decisions (Developer)”: what is decided, the options not "
+    "chosen, and then “**Lasting effect:**” with the kind, “**If wrong:**”, "
+    "and “**Way back:**”. The question with which you present the Task "
+    "repeats these entries, so that the approval answers them too.",
+    "When the issue is the Task, look, before you write code, for an effect "
+    "of the last three kinds that the Developer has not decided. Compare "
+    "what the issue asks for with the repository's instruction files, with "
+    "the specification, design documents, and decision records that they or "
+    "the issue name, and with the decisions in the issue. The Developer has "
+    "decided about an effect when the issue, a Developer comment, the start "
+    "instruction, or, once the PR exists, a decision on it names the effect "
+    "itself, not only the work that causes it, and asks for it. The entry "
+    "needs no “**Lasting effect:**” for that. A choice that the issue or a "
+    "triage comment gives as triage's own is not a decision of the "
+    "Developer. But a decision covers each choice inside it that does not "
+    "make the effect reach further, for example to more data, to another "
+    "agent, or to another check. When nothing is missing, ask nothing. "
+    "Otherwise ask only about what is missing, in one message, and wait for "
+    "the answer before coding. When the option that you recommend changes "
+    "what to build, propose the wording for the Task with it. When the "
+    "answer leaves what to build as the issue states it, the issue stays the "
+    "Task, and section 2 says how you record the answer. When the answer "
+    "changes what to build, the issue is no longer the Task: write the whole "
+    "Task with the answer. When the Developer approved the wording that you "
+    "proposed, go on as section 2 says for a Task the Developer approved, "
+    "without asking again. Otherwise present the Task once, as above.",
+)
+LASTING_SECTION_2 = (
+    "When the Developer's start instruction, or an answer before coding, "
+    "decided about a lasting effect and the issue stayed the Task (section "
+    "1), record those words right after `pr create` with `magi-squad "
+    "decision post --as implementer --pr <PR> --finding none --kind answer "
+    "--recommendation <value> --body <file>`, whose body file quotes the "
+    "Developer.",
+)
+LASTING_SECTION_5 = (
+    "When the review, or your work on it, shows a lasting effect of the last "
+    "three kinds of section 1 that no decision covers, ask the Developer at "
+    "once, as section 7 says.",
+)
+LASTING_SECTION_7 = (
+    "When your work or a review shows a lasting effect of the last three "
+    "kinds of section 1 that no decision covers, ask the Developer then, in "
+    "the form of section 1, and not first when you report the approval. A "
+    "merge hold in a review is one place to look. Ask about all such effects "
+    "in one message. Until you have recorded the answer:",
+    "- Go on only with work that the answer does not change. Launch no "
+    "Reviewer, run no `budget extend` (section 5), and do not merge. - The "
+    "PR leaves this question to the Developer, so item 6 of section 8's rule "
+    "applies from now on, also between two pushes. Withdraw a standing "
+    "instruction that is in force (section 2). State the question in the "
+    "body of that withdrawal and under “Areas worth extra review” in the "
+    "report. - A report of an approval also holds the question, and says "
+    "“question open” where it would say “ready to merge”. It says that an "
+    "instruction to merge accepts your recommended option, when that option "
+    "leaves the Task and the code as they are.",
+    "Record an answer that changes what to build as a Task amendment, any "
+    "other answer about an effect that a finding raised as a decision on "
+    "that finding (section 5), and the rest with `--kind answer`. While a "
+    "Reviewer is still running, wait for its result before you record the "
+    "answer: its review may not have read the decision. Any decision that is "
+    "not a record or a standing instruction, also one on a finding, settles "
+    "an open `needs_human` verdict. So while one is open, ask both questions "
+    "in one message and record neither answer before you have both. The "
+    "withdrawal does not wait. Once the answer is recorded, take the "
+    "question out of the report. When the answer needs a change to the code, "
+    "do not merge the present head: make the change, push it, and have the "
+    "new head reviewed. Record the standing instruction again after the "
+    "answer, and after that push when there is one, unless the Developer "
+    "said otherwise or a hold applies. When the PR is stopped, section 9 "
+    "says what to do. When it is merged already, put the question into the "
+    "final report, which then needs an answer, and change nothing else.",
+)
+LASTING_SECTION_8 = (
+    "Every report of an approval, and the final report after a merge, also "
+    "lists each small harm of section 1 with its level. While a question "
+    "about a lasting effect is open, section 7 says what a report of an "
+    "approval says instead of “ready to merge”.",
+)
+LASTING_SECTION_9 = (
+    "When section 7 makes you ask about a lasting effect of a stopped PR, "
+    "the report also holds that question. The answer alone does not continue "
+    "the loop: ask whether it goes on. An answer that changes what to build "
+    "is recorded as the `task-amendment` that continues the loop, under the "
+    "rules above, and at a stop with `reason=budget` you recommend it as you "
+    "would a changed criterion. Any other question of this kind is no reason "
+    "against a closing pass. When a finding raised the effect, the answer is "
+    "a ruling on that finding, as above. Otherwise record it with `--kind "
+    "answer` right after the decision that continues the loop, because "
+    "`decision post` refuses that kind while the PR is stopped.",
+)
+# #257: item 5 of "Triage output" in docs/agents/issue-tracker.md.
+LASTING_TRIAGE = (
+    "5. **Lasting effects are decided before an issue is ready.** [Spec "
+    "§3.8](../magi-squad-spec.md#38-lasting-effects) defines them. Before "
+    "triage sets `ready-for-agent`, it asks the Developer, in the form given "
+    "there, about each effect of the kinds serious harm, changed design "
+    "rule, and changed guard that no decision covers yet. The brief lists "
+    "what the Developer decided as numbered entries of the part “Decisions "
+    "(Developer)”, with the date of each decision. An entry about such an "
+    "effect names the options not chosen and ends with “**Lasting effect:**” "
+    "and the kind, “**If wrong:**”, and “**Way back:**”. Triage never lists "
+    "such an effect under “Settled by triage”, and what a triage comment "
+    "gives as triage's own choice is not a decision of the Developer, "
+    "although the comment is posted from the Developer's account. A choice "
+    "inside a decided effect may stand there when it does not make the "
+    "effect reach further. When triage asks the Developer to approve a "
+    "brief, the question repeats the entries about lasting effects. The "
+    "brief also names each small harm with its level. That needs no answer."
+)
+
+
+class LastingEffectSkillTests(unittest.TestCase):
+    """#257: a lasting effect is decided once, with the Task."""
+
+    def setUp(self) -> None:
+        self.spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
+        self.spec = flat(self.spec_raw)
+        self.implementer_raw = packaged_skill("squad-implementer").decode()
+
+    def assert_each(self, rules: tuple[str, ...], text: str) -> None:
+        for rule in rules:
+            with self.subTest(rule=rule):
+                self.assertIn(rule, text)
+
+    def test_the_skill_holds_each_paragraph_at_its_place(self) -> None:
+        for start, end, before, expected, after in (
+            ("## 1. Read the issue", "## 2. Implement",
+             "Deliver an issue in stages, one PR each,", LASTING_SECTION_1,
+             "Before coding ask only about a question"),
+            ("## 2. Implement", "## 3. Request",
+             "Right after `pr create --task` with a drafted Task",
+             LASTING_SECTION_2,
+             "For a stage that leaves part of the issue for a later PR"),
+            ("## 5. Consume", "## 6. Non-blocking",
+             "After an early start (section 3),", LASTING_SECTION_5,
+             "`REVIEW_RESULT` and `STOPPED` notifications,"),
+            ("## 7. Human decisions", "## 8. Approval",
+             "On `needs_human`, or before a `needs-human` disposition,",
+             LASTING_SECTION_7,
+             "When the Developer changes the Task (at a stop,"),
+            ("## 8. Approval", "## 9. Manual",
+             "When `next_action` is `approved`, read `ci.summary`",
+             LASTING_SECTION_8, "When a local pass already counts under"),
+            ("## 9. Manual", "## 10. Handoff",
+             "At a stop with `reason=budget`, record the decision that",
+             LASTING_SECTION_9,
+             "Record the Developer's continuation with exactly one decision"),
+        ):
+            with self.subTest(section=start):
+                paragraphs = tuple(flat(paragraph) for paragraph in section(
+                    self.implementer_raw, start, end).split("\n\n"))
+                self.assertIn(expected[0], paragraphs)
+                first = paragraphs.index(expected[0])
+                last = first + len(expected)
+                self.assertEqual(paragraphs[first:last], expected)
+                self.assertTrue(paragraphs[first - 1].startswith(before))
+                self.assertTrue(paragraphs[last].startswith(after))
+
+    def test_the_specification_defines_the_effects(self) -> None:
+        self.assertEqual(
+            section(self.spec_raw, "\n### 3.8 Lasting effects\n\n",
+                    "\n\n## 4. Roles, Identities, and Authority\n"),
+            "\n\n".join(LASTING_SPEC))
+
+    def test_triage_asks_before_an_issue_is_ready(self) -> None:
+        tracker = (PROJECT_ROOT / "docs/agents/issue-tracker.md").read_text()
+        items = [line for line in section(
+            tracker, "## Triage output\n", "\n## Blocking").splitlines()
+            if re.match(r"\d+\. ", line)]
+        self.assertEqual([line.split("**")[1] for line in items], [
+            "The body is the Task.", "Triage edits the body.",
+            "The triage comment holds evidence only.",
+            "Later changes follow the same rule.",
+            "Lasting effects are decided before an issue is ready."])
+        self.assertEqual(items[4], LASTING_TRIAGE)
+
+    def test_the_specification_restates_the_rules(self) -> None:
+        # The headings also stand in section 2's links.
+        body = self.spec.split("## 3. What Changes", 1)[1]
+        rules = section(body, "### 12.2 `squad-implementer`", "### 12.3 ")
+        for text, statements in (
+            (section(body, "### 4.1 Developer", "### 4.2"), (
+                "- decides once about each lasting effect that needs a "
+                "decision (§3.8): with the Task, or, when the effect appears "
+                "later, as soon as the Implementer asks (#257);",)),
+            (section(body, "### 4.2 Implementer", "### 4.3"), (
+                "- asks the Developer about each lasting effect that needs a "
+                "decision and that no decision covers (§3.8), before coding "
+                "or as soon as the effect appears, and reports each small "
+                "harm with its level,",)),
+            (section(body, "### 7.6 Decisions", "### 7.7"), (
+                "It also withdraws the instruction when a question about a "
+                "lasting effect that no decision covers opens on the PR, and "
+                "records it again after the answer, and after the push when "
+                "the answer needs a change to the code, unless the Developer "
+                "said otherwise or a hold applies",)),
+            (section(body, "### 7.10 Approval", "## 8."), (
+                "**Small harms and open questions (#257).** "
+                "Each report of an approval, whatever `ci.summary` is, and "
+                "the report after a merge list each small harm (§3.8) with "
+                "its level, `low` or `medium`.",
+                "the report of an approval also holds that question and says "
+                "“question open” in place of “ready to merge”.",
+                "It says that an instruction to merge accepts the recommended "
+                "option, when that option leaves the Task and the code as "
+                "they are.",)),
+            (section(rules, "1. **Task statement", "2. **Implementation"), (
+                "**Lasting effects (#257).** §3.8 defines the four kinds of "
+                "lasting effect,",
+                "A small harm needs no decision, and nothing waits for it: "
+                "the Implementer states it with its level under “Known "
+                "limitations” in the report.",
+                "the question with which it presents the Task repeats these "
+                "entries, so that the approval answers them too.",
+                "the Implementer looks, before it writes code, for an effect "
+                "of the last three kinds that the Developer has not decided: "
+                "it compares what the issue asks for with the repository's "
+                "instruction files, with the specification, design documents, "
+                "and decision records that they or the issue name, and with "
+                "the decisions in the issue.",
+                "When nothing is missing, it asks nothing. Otherwise it asks "
+                "only about what is missing, in one message and in the form "
+                "of §3.8, and waits for the answer before coding; when the "
+                "option that it recommends changes what to build, it proposes "
+                "the wording for the Task with it.",
+                "the issue stays the Task, and rule 2 says how the answer is "
+                "recorded. When the answer changes what to build, the issue "
+                "is no longer the Task: "
+                "the Implementer writes the whole Task with the answer. When "
+                "the Developer approved the wording that it proposed, it goes "
+                "on as rule 2 says for a Task the Developer approved, without "
+                "asking again; otherwise it presents the Task once, as "
+                "above.",)),
+            (section(rules, "2. **Implementation", "3. **Request"), (
+                "decided about a lasting effect and the issue stayed the Task "
+                "(rule 1), record those words right after `pr create` with "
+                "`decision post --finding none --kind answer`, whose body "
+                "file quotes the Developer (#257);",)),
+            (section(rules, "5. **Handling", "6. **Non-blocking"), (
+                "shows a lasting effect of the last three kinds of §3.8 that "
+                "no decision covers, ask the Developer at once, as rule 7 "
+                "says (#257);",)),
+            (section(rules, "7. **Needs-human", "8. **Approval"), (
+                "**A question about a lasting effect (#257).** When the work "
+                "or a review shows",
+                "in the form of §3.8, and not first when it reports the "
+                "approval; a merge hold in a review is one place to look. It "
+                "asks about all such effects in one message. Until it has "
+                "recorded the answer: "
+                "(1) it goes on only with work that the answer does not "
+                "change, launches no Reviewer, runs no `budget extend` (rule "
+                "5), and does not merge;",
+                "applies from then on, also between two pushes: it withdraws "
+                "a standing instruction that is in force (rule 2),",
+                "says “question open” where it would say “ready to merge”,",
+                "It records an answer that changes what to build as a Task "
+                "amendment, any other answer about an effect that a finding "
+                "raised as a decision on that finding (rule 5), and the rest "
+                "with `--kind answer`.",
+                "While a Reviewer is still running, it waits for its result "
+                "before it records the answer,",
+                "asks both questions in one message and records neither "
+                "answer before it has both; the withdrawal does not wait. "
+                "Once the answer is recorded, it takes the question out of "
+                "the report.",
+                "it does not merge the present head: it makes the change, "
+                "pushes it, and has the new head reviewed. It records the "
+                "standing instruction again after the answer, and after that "
+                "push when there is one, unless the Developer said otherwise "
+                "or a hold applies. When the PR is stopped, rule 9 says what "
+                "to do. When it is merged already, "
+                "the question goes into the final report, which then needs an "
+                "answer,",)),
+            (section(rules, "8. **Approval", "9. **Manual"), (
+                "Every report of an approval, and the final report after a "
+                "merge, also lists each small harm of §3.8 with its level;",
+                "rule 7 says what a report of an approval says instead of "
+                "“ready to merge” (#257).",)),
+            (section(rules, "9. **Manual", "10. **Handoff"), (
+                "When rule 7 makes the Implementer ask about a lasting effect "
+                "of a stopped PR, the report also holds that question (#257). "
+                "The answer alone does not continue the loop: the Implementer "
+                "asks whether it goes on. An answer that changes what to "
+                "build is recorded as the `task-amendment` that continues the "
+                "loop, under the rules above, and at a stop with "
+                "`reason=budget` the Implementer recommends it as it would a "
+                "changed criterion. Any other question of this kind is no "
+                "reason against a closing pass. When a finding raised the "
+                "effect, the answer is a ruling on that finding, as above. "
+                "Otherwise the Implementer records it with `--kind answer` "
+                "right after the decision that continues the loop,",)),
+        ):
+            self.assert_each(statements, text)
+
+    def test_the_other_documents_state_it(self) -> None:
+        self.assert_each((
+            "Before coding it also asks about a lasting effect that needs "
+            "your decision and has none, such as lost data, a changed design "
+            "rule, or a changed check ([spec "
+            "§3.8](docs/magi-squad-spec.md#38-lasting-effects)). 2. It "
+            "creates",
+            "When a lasting effect that needs your decision and has none "
+            "appears later, the Implementer asks you at once, and it starts "
+            "no review and merges nothing before you answer.",
+            "The report of an approval and the final report list the small "
+            "harms that a revert would not undo, each as `low` or `medium`.",
+            "The Implementer also withdraws it while a question to you about "
+            "a lasting effect is open, and records it again after your "
+            "answer, unless you said otherwise or a hold applies.",
+        ), section(flat((PROJECT_ROOT / "README.md").read_text()),
+                   "## Work through an issue", "\0"))
+        self.assertIn(
+            "\n**Lasting effect**:\nAn effect that a change has when it "
+            "works as written, and that a revert does not undo, or that "
+            "changes a design rule or what guards the agents. The Developer "
+            "decides about it once, with the Task. A small harm is only "
+            "shown.\n_Avoid_: risk, possible defect, side effect\n",
+            (PROJECT_ROOT / "GLOSSARY.md").read_text())
+
+    def test_the_provenance_map_and_the_history_record_it(self) -> None:
+        rows = [line for line in self.spec_raw.splitlines()
+                if line.startswith("| [§") and "issues/257)" in line]
+        self.assertEqual(
+            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
+            LASTING_ROWS)
+        link = lasting_link("§20")
+        self.assertEqual(
+            rows[0], "| [§3.8](#38-lasting-effects) | — | — | — | "
+            + link.removeprefix(", ") + " |")
+        for row in rows[1:]:
+            with self.subTest(row=row[:20]):
+                self.assertTrue(row.endswith(link + " |"))
+        self.assert_each((
+            "The Developer made eight decisions, the first on 2026-12-26 and "
+            "the others on 2026-12-27.",
+            "To confirm twice, with the Task and again at the merge, was not "
+            "chosen.",
+            "because `pr create` would then refuse issues that are already "
+            "written;",
+            "a second list with a similar name was not chosen.",
+            "to leave it out until a test was not chosen.",
+            "That only an entry in the new form counts was not chosen,",
+            "That reviews go on meanwhile was not chosen,",
+            "To present the Task in every case, and to present it in none, "
+            "were not chosen.",
+            "under item 3 of the review-before-merge rule",
+        ), section(
+            section(self.spec, "## 20. Decision History", "# Appendix A"),
+            "**A lasting effect is decided once, with the Task, in "
+            "v1.0.0.**", "\0"))
+        self.assertIn(
+            "- the decision about a lasting effect (#257): the skill tests "
+            "check",
+            section(self.spec, "### 16.1 Unit tests",
+                    "### 16.2 Integration tests"))
 
 
 if __name__ == "__main__":

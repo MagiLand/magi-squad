@@ -39,6 +39,10 @@ _Avoid_: local tests, CI bypass
 The functions, loops, or steps that a limit in an acceptance criterion binds, and what may still happen outside them.
 _Avoid_: scope (which is what the Task covers), coverage
 
+**Lasting effect**:
+An effect that a change has when it works as written, and that a revert does not undo, or that changes a design rule or what guards the agents. The Developer decides about it once, with the Task. A small harm is only shown.
+_Avoid_: risk, possible defect, side effect
+
 **Disposition**:
 The Implementer's recorded answer to a finding: fixed by a commit, rejected as wrong or already satisfied, answered with evidence supplied afterwards, settled by a Developer decision, or sent to the Developer.
 _Avoid_: response, resolution

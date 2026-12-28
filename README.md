@@ -342,6 +342,9 @@ owner.
    asks when a criterion limits existing code, for example by a deadline, and
    it cannot list the places covered or cannot meet the criterion there; a
    wording you approve makes the Task a drafted one.
+   Before coding it also asks about a lasting effect that needs your decision
+   and has none, such as lost data, a changed design rule, or a changed check
+   ([spec §3.8](docs/magi-squad-spec.md#38-lasting-effects)).
 2. It creates the issue worktree with `issue start`, which records it as the
    issue's owner. The command refuses while an open issue blocks this one, and
    while the Implementer owns another unfinished issue, unless you explicitly
@@ -367,6 +370,9 @@ owner.
    fix for the same blocking finding it asks you, before another fix, whether to
    change the criterion, accept what remains, or go on.
 5. Decisions and stops come back to you and your answer is recorded on the PR.
+   When a lasting effect that needs your decision and has none appears later,
+   the Implementer asks you at once, and it starts no review and merges nothing
+   before you answer.
    The Implementer and Reviewer apply the
    [review-before-merge rule](docs/magi-squad-spec.md#122-squad-implementer-mandatory-rules)
    to the whole PR: security, irreversible changes, authority changes, new
@@ -382,6 +388,8 @@ owner.
    still pending, it reports “approved, checks still pending” at once, and
    “ready to merge” only after they pass or such a local pass stands in for
    them. Only your merge instruction after seeing a hold releases it.
+   The report of an approval and the final report list the small harms that a
+   revert would not undo, each as `low` or `medium`.
 
 When a PR uses up its review budget, the Implementer by default extends it once
 by three reviews without asking you, unless you have set a budget on the PR
@@ -412,8 +420,10 @@ waits for your review before merging.
 You can withdraw a standing instruction by telling the Implementer not to
 merge. A stop or Task amendment cancels it; after your continuation or
 amendment is recorded, it is recorded again unless you said otherwise or a
-hold applies. Neither standing instruction nor withdrawal lifts a stop or
-answers a pending human decision.
+hold applies. The Implementer also withdraws it while a question to you about
+a lasting effect is open, and records it again after your answer, unless you
+said otherwise or a hold applies. Neither standing instruction nor withdrawal
+lifts a stop or answers a pending human decision.
 
 Follow-up work the Implementer finds outside the Task becomes a new issue
 through `issue create`, labelled `needs-triage` and opened with the
