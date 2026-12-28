@@ -2173,9 +2173,9 @@ def post_decision(
 
 
 def extension_refusals(repository: Repository, state: dict) -> list[str]:
-    """Every reason why the PR gets no automatic extension now.
+    """Every reason why the next action is not ``checkpoint`` (§7.8, #241).
 
-    Empty exactly while the next action is ``checkpoint`` (§7.8, #241).
+    There is at least one whenever it is another one.
     """
     pr, gates, budget = state["pr"], state["gates"], state["budget"]
     posted = len(state["extensions"])
@@ -2206,9 +2206,9 @@ def extend_budget(
     """Post an automatic extension of the review budget (§7.8, #241)."""
     prose = note_prose(body, "budget extend", "EXTENDED")
     state = state_for(repository, forge.snapshot(number))
-    refusals = extension_refusals(repository, state)
-    if refusals:
-        raise GateError("budget extend refused: " + "; ".join(refusals))
+    if state["next_action"] != "checkpoint":
+        raise GateError("budget extend refused: "
+                        + "; ".join(extension_refusals(repository, state)))
     budget = state["budget"]["used"] + state["budget"]["extension_step"]
     header = render_line("extension", budget=budget)
     return {

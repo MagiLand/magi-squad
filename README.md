@@ -141,7 +141,8 @@ for a shared account is refused: move it aside and rerun `init` with two
 accounts.
 
 The defaults are Codex implementing, Claude Code reviewing, three review
-passes, and a merge commit. To reverse the agents, edit the existing
+passes, which the Implementer may extend once by three more without asking you,
+and a merge commit. To reverse the agents, edit the existing
 `implementer.kind` and `reviewer.kind` configuration fields before the trial.
 See [configuration](docs/magi-squad-spec.md#9-configuration-schema-version-2)
 for account, branch, merge method, and directory settings.
@@ -227,6 +228,18 @@ before the merge. The Implementer still waits for them before it merges, but
 no command refuses a merge because of them: if you want the CI result
 enforced, make the checks required on the forge. Every review counts towards
 `max_review_passes`, also one of a head that later fails its checks.
+
+A pull request starts with a budget of `max_review_passes` reviews, by default
+three. When they are used up and you have set no budget on that pull request,
+the Implementer may add more without asking you. Two optional fields of
+`.agent-squad/config.json` control this; add them by hand, after every machine
+that uses this file has the new CLI, because an older one refuses the file:
+
+- `review_extension_step`: how many reviews one extension adds, at least 1. The
+  default is 3. The Implementer also recommends this number when it asks you
+  for a larger budget.
+- `automatic_review_extensions`: how many extensions of one pull request need
+  no answer from you. The default is 1. Set it to 0 to be asked every time.
 
 If jobs of your CI can wait a long time for a runner, a run of your own check
 script on your machine can stand in for them. Commit an executable script that
@@ -370,11 +383,21 @@ owner.
    “ready to merge” only after they pass or such a local pass stands in for
    them. Only your merge instruction after seeing a hold releases it.
 
-When a PR uses up its review budget, the loop stops and you choose how it
-continues: a continuation with a larger budget, after which every pass reviews
+When a PR uses up its review budget, the Implementer by default extends it once
+by three reviews without asking you, unless you have set a budget on the PR
+yourself. When the last review asked for
+changes, it first looks for a common cause behind the findings so far, checks
+the whole PR for similar problems, and fixes them together with the open
+findings. It then runs `budget extend`, which records the new budget and the
+reason on the PR. A stop for another reason, a question for you, and a second
+`NOT FIXED` on a fix for the same blocking finding still come to you at once.
+
+When the budget is used up and no such extension is left, the loop stops and
+you choose how it continues: a continuation with a larger budget, after which every pass reviews
 the whole PR again; a changed Task with a larger budget, which takes the place
 of a closing pass; or a closing pass, which the Implementer recommends unless
-it gives a reason not to. In a closing pass the Reviewer verifies the fixes and
+it gives a reason not to. It recommends a budget of the reviews used plus
+`review_extension_step`, and you can name another number. In a closing pass the Reviewer verifies the fixes and
 reviews only the changes since the previous reviewed head. A finding outside
 them that would otherwise block stays blocking only when its evidence shows the
 defect itself reaching one of four effects: credentials, secrets, tokens, or
@@ -521,6 +544,11 @@ define the exact grammar. In summary:
   authorized continuation; standing merge instructions and withdrawals,
   `task-approval`, `hold-release`, and a decision on a finding cannot provide
   that continuation. A new commit or Task amendment invalidates the earlier approval.
+- `AGENT_SQUAD/0.5.0 EXTENDED budget=<n>` records that the Implementer extended
+  the review budget to `<n>` without asking you. `budget extend` writes it, and
+  it counts only from the Implementer's account. It is not a decision of yours:
+  it lifts no stop and answers no question. `status` lists each one under
+  `extensions`.
 
 Forge writes require `--as implementer` or `--as reviewer`, subject to the
 command's role. GitHub tokens are selected only for the child process; Forgejo tokens are
@@ -572,7 +600,7 @@ The flag is unsupported on GitHub. Never discard a person's work implicitly.
 | 1 | Validation, Git, forge, or Herdr failure; with several Implementers, also an issue or a PR without an owner, or an owner that does not run | Read the error and recheck state before retrying. For a missing owner, follow the error: it names `issue reassign` when that repairs it. |
 | 2 | Command usage error | Correct the arguments. |
 | 3 | Resources retained or a partial step needs attention, such as an issue worktree without its ownership record, or an ownership record that is not valid | Inspect the reported paths/pane; preserve them until resolved. `issue reassign` writes a missing ownership record and leaves one that is not valid alone. |
-| 4 | Protocol gate refused the action, `issue start` refused a blocked issue or an Implementer that owns an unfinished one, `pr rerun` refused a rerun, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, or finish the unfinished issue or accept it with `--accept-unfinished`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
+| 4 | Protocol gate refused the action, `issue start` refused a blocked issue or an Implementer that owns an unfinished one, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, or finish the unfinished issue or accept it with `--accept-unfinished`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
 
 ## Command reference
 
@@ -597,6 +625,7 @@ shipped command path.
 | `review post` | Publish or resume the formal review and findings. |
 | `thread open`, `thread reply`, `thread resolve` | Recover an anchor, post a disposition or verification, resolve a supported forge thread. |
 | `decision post`, `stop post` | Record Developer authority or stop the review loop. |
+| `budget extend --as implementer --pr <N> --body <file>` | Extend a used-up review budget by `review_extension_step` without a Developer decision, when `status` reports `checkpoint`; Implementer only. |
 | `handoff review-result`, `handoff stopped` | Deliver fixed notifications after the corresponding forge record exists. |
 | `events report` | Print review-loop figures from the local event store: one row per recorded pull request and one set of totals, for the configured repository or, with `--all-projects`, for every project. You run it, or an agent you ask; neither skill uses it. |
 
@@ -617,8 +646,9 @@ The command verifies current approval, guards the merge with the full head,
 and uses the configured `merge` or `squash` method. If the base branch moved,
 it refuses. Under a standing or explicit merge instruction, the Implementer
 merges the base into the PR branch, validates, pushes, and has the new head
-reviewed. It asks you when budget is exhausted or resolving a conflict needs
-a choice outside the Task. Only your explicit acceptance permits
+reviewed. When the review budget is used up, it extends it as described above
+while an automatic extension is available, and otherwise asks you. It also asks
+you when resolving a conflict needs a choice outside the Task. Only your explicit acceptance permits
 `--accept-moved-base`.
 A latest-review hold also refuses merge; only your instruction after seeing
 that hold permits `--accept-merge-hold`, and the Implementer first records

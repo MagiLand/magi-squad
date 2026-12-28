@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from datetime import datetime, timezone
+from itertools import product
 from pathlib import Path
 import unittest
 
@@ -9,6 +10,7 @@ from tests._support import add_src_to_path
 
 add_src_to_path()
 
+from magi_squad.commands import extension_refusals  # noqa: E402
 from magi_squad.conventions import (  # noqa: E402
     DEFERRED_LINE,
     MERGE_INSTRUCTION,
@@ -50,6 +52,7 @@ from magi_squad.forge import (  # noqa: E402
 from magi_squad.initialization import (  # noqa: E402
     MagiSquadError,
     Configuration,
+    Repository,
     Worktree,
 )
 from tests.forge_support import (  # noqa: E402
@@ -1508,6 +1511,34 @@ class AutomaticExtensionTests(unittest.TestCase):
                 state = derive_state(s)
                 self.assertEqual(state["next_action"], action)
                 self.assertTrue(state["gates"]["budget_exhausted"])
+
+    def test_a_refusal_has_a_reason_unless_at_the_checkpoint(self) -> None:
+        """The reasons of `budget extend` and the next action agree."""
+        three = (review(8), review(9), review(10))
+        base = [*used_up().values(), snapshot(), snapshot(reviews=three),
+                snapshot(reviews=(*three[:2], review(10, "needs_human")))]
+        added = ((), (extension(20, 3),), (decision(21, budget=3),),
+                 (evidence(22, render_line("stop", head=H, reason="scope")),),
+                 (decision(23, body=MERGE_INSTRUCTION),))
+        seen = set()
+        for s, more, limit, fields in product(
+            base, added, (0, 1, 2), ({}, {"state": "closed"}, {
+                "state": "closed", "merged": True}),
+        ):
+            c = replace(config(), automatic_review_extensions=limit)
+            state = derive_state(
+                replace(s, pr=replace(s.pr, **fields),
+                        conversation=(*s.conversation, *more)),
+                configuration=c)
+            reasons = extension_refusals(
+                Repository(Path("/p"), Path("/p"), Path("/p/.git"), c), state)
+            seen.add(state["next_action"])
+            self.assertEqual(
+                not reasons, state["next_action"] == "checkpoint",
+                (state["next_action"], reasons))
+        self.assertLessEqual(
+            {"checkpoint", "needs_decision", "stopped", "approved", "merge",
+             "launch_review", "closed", "merged"}, seen)
 
     def test_the_latest_budget_wins_in_both_orders(self) -> None:
         for conversation, effective in (

@@ -47,6 +47,14 @@ _Avoid_: response, resolution
 A review pass that verifies the fixes and reviews only the changes since the previous reviewed head, by the Developer's recorded choice at a budget stop.
 _Avoid_: narrow pass, fix-only review, final pass
 
+**Checkpoint**:
+The point at which a pull request has used up its review budget, needs another review, and waits for nothing from the Developer, while an automatic extension is available.
+_Avoid_: budget stop (which waits for the Developer), pause, gate
+
+**Automatic extension**:
+An enlargement of a pull request's review budget that the Implementer records without asking the Developer. The configuration limits how many a pull request gets, and none follows a budget that the Developer set.
+_Avoid_: continuation, budget decision
+
 **Deferred finding**:
 A finding that a closing pass raises outside those changes and that would otherwise block. It is optional and is tracked in a follow-up issue.
 _Avoid_: postponed finding, backlog finding
