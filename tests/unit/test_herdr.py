@@ -474,7 +474,8 @@ class LaunchGateTests(unittest.TestCase):
         for name in names:
             gates = {g: g == name for g in names}
             gates["task_amended"] = False
-            state = {"gates": gates, "pr": {"merged": False, "state": "open"}}
+            state = {"gates": gates, "next_action": "stopped",
+                     "pr": {"merged": False, "state": "open"}}
             client = Mock()
             with (
                 self.subTest(gate=name),
@@ -499,6 +500,7 @@ class LaunchGateTests(unittest.TestCase):
                 "budget_exhausted": False,
                 "reviewer_live": False,
             },
+            "next_action": "launch_review",
             "target": {"base": B, "head": H},
             "pr": {"merged": False, "state": "open"},
         }

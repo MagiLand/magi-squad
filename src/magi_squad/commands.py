@@ -989,8 +989,8 @@ def label_issue(
     }
 
 
-def note_prose(body: str, command: str) -> str:
-    """Return the stripped prose that follows a CLI-written NOTE line."""
+def note_prose(body: str, command: str, line: str = "NOTE") -> str:
+    """Return the stripped prose that follows a CLI-written tagged line."""
     prose = body.strip()
     if not prose:
         raise MagiSquadError(f"{command} body must not be empty")
@@ -998,7 +998,7 @@ def note_prose(body: str, command: str) -> str:
     if first_line(prose).lstrip(" \t*_`").startswith(PREFIXES):
         raise MagiSquadError(
             f"{command} body must start with prose; the CLI writes the"
-            " NOTE line"
+            f" {line} line"
         )
     return prose
 
@@ -2169,6 +2169,51 @@ def post_decision(
         "decision": decision,
         "reused": reused,
         "task_mirrored": task is not None,
+    }
+
+
+def extension_refusals(repository: Repository, state: dict) -> list[str]:
+    """Every reason why the next action is not ``checkpoint`` (§7.8, #241).
+
+    There is at least one whenever it is another one.
+    """
+    pr, gates, budget = state["pr"], state["gates"], state["budget"]
+    posted = len(state["extensions"])
+    limit = repository.configuration.automatic_extensions
+    reasons = (
+        (pr["merged"] or pr["state"] != "open",
+         "the pull request is not open"),
+        (state["approval"]["approved"], "the head is approved"),
+        (gates["stopped"], "the pull request is stopped"),
+        (gates["needs_decision"],
+         "the pull request needs a Developer decision"),
+        (not gates["budget_exhausted"],
+         f'reviews remain in the budget ({budget["used"]} of'
+         f' {budget["effective"]} used)'),
+        (any("budget" in d for d in state["decisions"]),
+         "a DECISION with budget= exists, and the Developer's budget is a"
+         " limit"),
+        (posted >= limit,
+         "the number of automatic extensions is used"
+         f" ({posted} of {limit})"),
+    )
+    return [text for holds, text in reasons if holds]
+
+
+def extend_budget(
+    repository: Repository, forge: Forge, number: int, body: str,
+) -> dict:
+    """Post an automatic extension of the review budget (§7.8, #241)."""
+    prose = note_prose(body, "budget extend", "EXTENDED")
+    state = state_for(repository, forge.snapshot(number))
+    if state["next_action"] != "checkpoint":
+        raise GateError("budget extend refused: "
+                        + "; ".join(extension_refusals(repository, state)))
+    budget = state["budget"]["used"] + state["budget"]["extension_step"]
+    header = render_line("extension", budget=budget)
+    return {
+        "comment": asdict(forge.comment(number, header + "\n\n" + prose)),
+        "budget": budget,
     }
 
 

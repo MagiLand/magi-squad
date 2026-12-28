@@ -44,7 +44,7 @@ scenario; they are not HTTP request counts.
 | 4 | A needs-human disposition blocks launch until a finding-specific decision; fixed/rejected dispositions are recorded. |
 | 5 | The fix is pushed and reported; a fresh Reviewer verifies dispositions, resolves supported threads, and approves the exact head. |
 | 6 | A later push invalidates approval and requires review. |
-| 7 | The third review requests changes; a budget stop is posted and handed off; launch returns exit 4. |
+| 7 | With `automatic_review_extensions` 0, the third review requests changes; a budget stop is posted and handed off; launch returns exit 4. |
 | 8 | A decision extends the budget to four; the fourth review approves with no budget remaining. |
 | 9 | Merge refuses a moved base, then accepts it explicitly and verifies ancestry; a second PR squash verifies tree identity on an unmoved base. Both remove their owned resources. |
 | 10 | Notification fails after a published review; status still identifies that review and approval. |

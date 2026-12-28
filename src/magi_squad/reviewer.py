@@ -1056,14 +1056,16 @@ def launch(
     if state["pr"]["merged"] or state["pr"]["state"] != "open":
         refused.append("PR is not open")
     if refused:
+        more_reviews = (
+            "budget extend comes first, because an automatic extension is"
+            " available"
+            if state["next_action"] == "checkpoint"
+            else "a DECISION with budget= is required"
+        )
         raise GateError(
             "reviewer launch refused: "
             + ", ".join(refused)
-            + (
-                "; a DECISION with budget= is required"
-                if gates["budget_exhausted"]
-                else ""
-            )
+            + (f"; {more_reviews}" if gates["budget_exhausted"] else "")
             + (
                 "; use reviewer adopt or reviewer close"
                 if gates["reviewer_live"]

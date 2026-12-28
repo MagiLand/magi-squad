@@ -620,6 +620,11 @@ class ReviewPostContract:
         # #128 added the owner.
         expected["outputs"]["status --pr"]["implementer"] = shape(
             "implementer")
+        # #241 added the automatic extensions and two keys of the budget.
+        expected["outputs"]["status --pr"]["extensions"] = shape([])
+        expected["outputs"]["status --pr"]["budget"].update(
+            extension_step=shape(3),
+            automatic_extension_available=shape(True))
         self.assertEqual(result, expected)
 
     def test_no_event_holds_a_path_a_pattern_or_the_hold_text(self) -> None:

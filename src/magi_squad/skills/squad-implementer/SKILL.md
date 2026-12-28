@@ -521,9 +521,11 @@ and never look for a way around it.
 ### Launching the Reviewer
 
 Run `magi-squad reviewer launch --pr <PR>` from the issue worktree.
-On exit 0 follow the asynchronous handoff rule immediately. On exit 4 report
-the named gate to the Developer. On exit 3 report the exact pane that needs a
-human answer; after the Developer answers, run
+On exit 0 follow the asynchronous handoff rule immediately. On exit 4 read
+`status`: when `next_action` is `checkpoint`, follow “The checkpoint” in
+section 5 and do not report the gate; otherwise report the named gate to the
+Developer. On exit 3 report the exact pane that needs a human answer; after the
+Developer answers, run
 `magi-squad reviewer adopt --pr <PR>`. Never send keys or answer a trust or
 permission prompt. On other failures re-read the PR before considering a retry;
 after a forge failure (section 12), a successful read allows one more run.
@@ -617,6 +619,9 @@ answer a `needs_human` question. With a standing instruction, current approval,
 and no hold, first disposition any unsettled optional findings, then re-read
 `status`: the PR remains eligible for `merge` unless an independent authorized
 event changes that state. The notification itself supplies no new authority.
+
+When `next_action` is `checkpoint`, “The checkpoint” at the end of this section
+says in which order to do the work that the rest of this section describes.
 
 For `open_threads`, before other finding work open every blocking unanchored
 finding using `magi-squad thread open --as implementer --pr <PR> --finding
@@ -723,6 +728,55 @@ is allowed when every unsettled blocking disposition is `rejected`,
 for committing and pushing fixes.
 Before the launch of a same-head review, close the finished Reviewer with
 `reviewer close --pr <PR>` (section 3).
+
+### The checkpoint
+
+`next_action` is `checkpoint` when the review budget is used up, another review
+is needed, and you may extend the budget without asking the Developer. The
+command `magi-squad budget extend --as implementer --pr <PR> --body <file>`
+does that. It chooses the new budget itself and posts it in an `EXTENDED` line
+above the text of the body file. This automatic extension is no decision of the
+Developer. When the issue worktree is missing, do not run it: report that to
+the Developer and wait, because `issue start` refuses a branch that exists and
+section 2 forbids creating the worktree with Git.
+
+**When the latest review asked for changes**, also when a stop after it was
+continued or the Task was amended since, go through these steps in order:
+
+1. Open every blocking unanchored finding, as for `open_threads`.
+2. Ask the Developer the question that this section requires at the second and
+   each later `NOT FIXED` on a blocking finding. Before the answer is recorded,
+   change no code for that finding and do not run `budget extend`.
+3. Look for a common cause behind the findings of all reviews so far, and check
+   the whole pull request for similar problems. Do this yourself, without a
+   separate reader, and stay within the Task. The step is done when you can
+   name the common cause or say that there is none, and every file that the
+   pull request changes has been checked for the kinds of problem that the
+   findings show. Do it once after each review: when it is done and you come
+   back to the checkpoint without a new review in between, for example after an
+   answer from the Developer, go on with step 4.
+4. Fix what you found together with the open findings, and then do everything
+   that this section asks for after fixes, up to the launch: tests, commit,
+   push, report, a disposition on every finding, and the hold rule. When no
+   code changes, because no finding needs a fix and the wider check found
+   nothing, record the dispositions and stay at the same head. The rules for a
+   same-head review then apply.
+5. Run `budget extend`. The body file says which common cause you found or that
+   you found none, what the wider check covered, and what you changed.
+6. Read `status` again and follow `next_action`.
+
+**When the latest review did not ask for changes**, there is no wider check. Do
+the work that the case needs, for example the merge of the moved base (section
+8), then run `budget extend` with a body file that says why another review is
+needed, and go on with step 6. One case may need no further review: the latest
+review approved the current head, and only the issue worktree is at another
+commit. Then restore the worktree or, when that commit belongs to the pull
+request, push it, and read `status` again before any extension.
+
+**When `budget extend` fails.** On exit 4 read `status` and follow
+`next_action`. After a forge failure the comment may exist, so read `status`
+first, and run the command again, as section 12 says, only while `next_action`
+is still `checkpoint`.
 
 ## 6. Non-blocking and optional findings
 
@@ -867,11 +921,12 @@ quoting the Developer, using `magi-squad decision post --as implementer
 <decision-file>`, adding `--kind answer` for a general decision. Only then
 seek another review. A finding-specific needs-human gate needs a newer
 decision naming it. Do not invent a decision or extend the review budget
-yourself. An authorized extension uses `--budget <n>` greater than the
-reviews already used, with `--kind budget`, or `--kind continuation` when it
-continues a stopped PR, or `--kind closing-pass` when the Developer continues
-a budget stop with a closing pass (section 9), or `--kind task-amendment` when
-the Developer also changes the Task.
+yourself, with one exception: `budget extend` while `next_action` is
+`checkpoint` (section 5). An extension that the Developer authorized uses
+`--budget <n>` greater than the reviews already used, with `--kind budget`, or
+`--kind continuation` when it continues a stopped PR, or `--kind closing-pass`
+when the Developer continues a budget stop with a closing pass (section 9), or
+`--kind task-amendment` when the Developer also changes the Task.
 
 When the Developer changes the Task (at a stop, section 9 says when to post
 it), write the complete amended `## Task` section and run
@@ -881,11 +936,13 @@ it), write the complete amended `## Task` section and run
 also extends the budget. This posts the amendment before mirroring it to the PR
 body. An amended criterion that puts a limit on code that already exists states
 its reach, as section 1 says. If status reports
-`task_body_stale`, re-run the same command. Launch a fresh Reviewer for the
-current head, even if no code changed; an earlier approval no longer covers
-the Task. When the head is still the one that the finished Reviewer reviewed,
-first close that Reviewer with `reviewer close --pr <PR>`; at a new head the
-launch closes it (section 3). After recording the amendment, record
+`task_body_stale`, re-run the same command. Read `status` before the launch:
+when `next_action` is `checkpoint`, `budget extend` comes first, as “The
+checkpoint” in section 5 says. When it is not, or once it is done, launch a
+fresh Reviewer for the current head, even if no code changed; an earlier
+approval no longer covers the Task. When the head is still the one that the
+finished Reviewer reviewed, first close that Reviewer with
+`reviewer close --pr <PR>`; at a new head the launch closes it (section 3). After recording the amendment, record
 the standing instruction again unless the Developer said otherwise or a hold
 applies. If that Reviewer was already closed, use the CLI's reported resource state rather than attempting to remove it twice.
 
@@ -977,9 +1034,11 @@ explicit merge instruction, merge the fetched base branch into the PR branch
 in the issue worktree (do not rebase), resolve conflicts within the Task,
 validate, push, update the report,
 and request review of the new head. Reapply the hold rule after the push.
-Report and wait if the review budget is exhausted or a conflict needs a choice
-outside the Task. A same-head review still carries the old merge-base and does
-not fix this refusal. `--accept-moved-base` remains the Developer's explicit
+When the review budget is used up, follow “The checkpoint” in section 5 while
+`budget.automatic_extension_available` in `status --json` is `true`; when it is
+`false`, report and wait. Report and wait as well when a conflict needs a
+choice outside the Task. A same-head review still carries the old merge-base
+and does not fix this refusal. `--accept-moved-base` remains the Developer's explicit
 choice. The `pr_hold_label` hold label is not a merge hold: `pr merge`
 ignores it, and the label stays on the PR.
 
@@ -1080,11 +1139,12 @@ as the last paragraph of this section says.
 On a stop with `reason=budget`, the report to the Developer gives the reviews
 used, the findings still open, and what the latest review's Evidence says
 about new blocking findings in the fixes. It recommends exactly one option: a
-closing pass with a budget of the reviews used plus two. In a closing pass
-the Reviewer verifies the fixes and reviews only the changes since the
-previous reviewed head, and defers any other finding that would block to a
-follow-up issue, which holds the PR for the Developer's review. Recommend
-another option, and say why, only when one of these holds:
+closing pass with a budget of the reviews used plus `budget.extension_step` of
+`status --json`. In a closing pass the Reviewer verifies the fixes and reviews
+only the changes since the previous reviewed head, and defers any other finding that would block to a
+follow-up issue, which holds the PR for the Developer's review. Every other
+option that you recommend here and that continues the loop names the same
+budget. Recommend another option, and say why, only when one of these holds:
 
 1. you dispute an open finding, or an open finding needs a Developer
    decision;
@@ -1101,8 +1161,8 @@ stop, post a `task-amendment` only when the Developer has answered for every
 such finding and has said that the loop goes on, and put every changed
 criterion into that one amendment. When you recommend changing a criterion at
 a stop with `reason=budget`, recommend the amendment instead of a closing
-pass, with a budget of the reviews used plus two. Post it there only from an
-answer that names a budget, with `--budget <n>`; naming one says that the loop
+pass, with a budget of the reviews used plus `budget.extension_step` of
+`status --json`. Post it there only from an answer that names a budget, with `--budget <n>`; naming one says that the loop
 goes on. When an answer asks for a changed criterion and a closing pass, post
 neither: tell the Developer that the two exclude each other, and ask which one
 holds.
@@ -1176,7 +1236,8 @@ its write landed." When a command exits 1 with such an error:
   `issue view`, `issue list`, or `forge get`: run it once more; if it fails
   again, stop and report.
 - A command that writes, such as `pr report`, `thread reply`, `thread open`,
-  `decision post`, `issue comment`, `issue label`, `pr rerun`, or `pr merge`:
+  `decision post`, `budget extend`, `issue comment`, `issue label`, `pr
+  rerun`, or `pr merge`:
   1. Re-read the PR with `magi-squad status --pr <N> --json`, or the issue
      with `magi-squad issue view --issue <N> --json`.
   2. If the read shows that the write landed, carry on as if the command had

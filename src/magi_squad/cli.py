@@ -206,6 +206,9 @@ def parser() -> argparse.ArgumentParser:
     decision.add_argument("--kind", choices=GENERAL_KINDS)
     decision.add_argument("--recommendation", choices=RECOMMENDATIONS)
     decision.add_argument("--body", required=True)
+    extend = command("budget", ("extend",))["extend"]
+    common(extend, role="implementer", mutation=True)
+    extend.add_argument("--body", required=True)
     stop = command("stop", ("post",))["post"]
     common(stop, mutation=True)
     for name in ("head", "reason", "body"):
@@ -450,6 +453,10 @@ def execute(
             args.merge_instruction,
             args.kind,
             args.recommendation,
+        )
+    if key == ("budget", "extend"):
+        return commands.extend_budget(
+            repository, forge, args.pr, commands.read_file(args.body)
         )
     if key == ("stop", "post"):
         return commands.post_stop(

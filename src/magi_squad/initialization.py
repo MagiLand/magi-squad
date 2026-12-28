@@ -22,6 +22,10 @@ from .validation import JsonValidator
 CONTROL_DIRECTORY_NAME = ".agent-squad"
 REVIEW_DIRECTORY_NAME = ".agent-squad-review"
 LOCAL_EXCLUDE_PATTERNS = (".agent-squad/", ".agent-squad-review/")
+# What an absent review_extension_step and automatic_review_extensions mean
+# (spec §9, #241).
+DEFAULT_EXTENSION_STEP = 3
+DEFAULT_AUTOMATIC_EXTENSIONS = 1
 
 
 class MagiSquadError(Exception):
@@ -124,6 +128,23 @@ class Configuration:
     review_start: str | None = None
     # When a local run may stand in for the forge's CI; None: field absent.
     local_ci: LocalCIConfiguration | None = None
+    # Automatic extensions of the review budget (spec §7.8, #241); None:
+    # field absent, which means the default that the two properties give.
+    review_extension_step: int | None = None
+    automatic_review_extensions: int | None = None
+
+    @property
+    def extension_step(self) -> int:
+        """The reviews that one extension adds."""
+        return (DEFAULT_EXTENSION_STEP if self.review_extension_step is None
+                else self.review_extension_step)
+
+    @property
+    def automatic_extensions(self) -> int:
+        """The extensions of one PR that need no Developer answer."""
+        return (DEFAULT_AUTOMATIC_EXTENSIONS
+                if self.automatic_review_extensions is None
+                else self.automatic_review_extensions)
 
     @classmethod
     def from_dict(cls, value: object) -> Configuration:
@@ -149,7 +170,8 @@ class Configuration:
             optional={
                 "developer_accounts", "identity_mode", "approver_accounts",
                 "pr_hold_label", "review_before_merge_paths",
-                "review_start", "local_ci",
+                "review_start", "local_ci", "review_extension_step",
+                "automatic_review_extensions",
             },
             path="configuration",
         )
@@ -278,6 +300,13 @@ class Configuration:
             validate_local_ci(data["local_ci"]) if "local_ci" in data
             else None
         )
+        step, automatic = (
+            validate_minimum(data[key], key, minimum) if key in data else None
+            for key, minimum in (
+                ("review_extension_step", 1),
+                ("automatic_review_extensions", 0),
+            )
+        )
         return cls(
             2,
             ForgeConfiguration(**forge),
@@ -296,6 +325,8 @@ class Configuration:
             paths,
             start,
             local,
+            step,
+            automatic,
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -317,7 +348,8 @@ class Configuration:
         # earlier shape (#174).
         for field in (
             "pr_hold_label", "review_before_merge_paths", "review_start",
-            "local_ci",
+            "local_ci", "review_extension_step",
+            "automatic_review_extensions",
         ):
             if value[field] is None:
                 del value[field]
@@ -353,6 +385,14 @@ def validate_agent_names(implementer: dict[str, object]) -> tuple[str, ...]:
     return names
 
 
+def validate_minimum(value: object, label: str, minimum: int) -> int:
+    """An integer of at least ``minimum``; ``null`` is a wrong type."""
+    number = V.require_int(value, label)
+    if number < minimum:
+        raise ConfigurationError(f"{label} must be at least {minimum}")
+    return number
+
+
 def validate_local_ci(value: object) -> LocalCIConfiguration:
     """The object ``local_ci`` (spec §9, #236)."""
     data = V.require_object(value, "local_ci")
@@ -360,9 +400,8 @@ def validate_local_ci(value: object) -> LocalCIConfiguration:
         data, required={"wait_minutes", "script"},
         optional={"excluded_paths"}, path="local_ci",
     )
-    minutes = V.require_int(data["wait_minutes"], "local_ci.wait_minutes")
-    if minutes < 1:
-        raise ConfigurationError("local_ci.wait_minutes must be at least 1")
+    minutes = validate_minimum(
+        data["wait_minutes"], "local_ci.wait_minutes", 1)
     script = V.require_string(data["script"], "local_ci.script")
     if script.startswith(("/", "./")) or ".." in script.split("/"):
         raise ConfigurationError(

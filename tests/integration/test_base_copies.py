@@ -652,6 +652,11 @@ class LaunchContract:
         expected["status"]["local_ci"] = shape(None)
         # #128 added the owner.
         expected["status"]["implementer"] = shape("implementer")
+        # #241 added the automatic extensions and two keys of the budget.
+        expected["status"]["extensions"] = shape([])
+        expected["status"]["budget"].update(
+            extension_step=shape(3),
+            automatic_extension_available=shape(True))
         for name, args in (("launch", ("reviewer", "launch")),
                            ("status", ("status",))):
             result = f.run([sys.executable, "-m", "magi_squad", *args,

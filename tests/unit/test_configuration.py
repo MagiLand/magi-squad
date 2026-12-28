@@ -195,6 +195,39 @@ class ConfigurationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ConfigurationError, message):
                     Configuration.from_dict({**base, "local_ci": value})
 
+    def test_optional_extension_fields_round_trip_and_validation(
+        self,
+    ) -> None:
+        # Absent stays absent and means 3 and 1 (#241).
+        base = config().to_dict()
+        fields = ("review_extension_step", "automatic_review_extensions")
+        for field in fields:
+            self.assertNotIn(field, base)
+        loaded = Configuration.from_dict(base)
+        self.assertEqual(
+            (loaded.extension_step, loaded.automatic_extensions), (3, 1))
+        for step, automatic in ((1, 0), (3, 1), (5, 4)):
+            with self.subTest(step=step, automatic=automatic):
+                data = {**base, **dict(zip(fields, (step, automatic)))}
+                loaded = Configuration.from_dict(data)
+                self.assertEqual(
+                    (loaded.extension_step, loaded.automatic_extensions),
+                    (step, automatic))
+                self.assertEqual(loaded.to_dict(), data)
+        for field, minimum in zip(fields, (1, 0)):
+            integer = f"^{field} must be an integer$"
+            low = f"^{field} must be at least {minimum}$"
+            for value, message in (
+                (None, integer), (True, integer), (False, integer),
+                ("3", integer), (1.0, integer), ([1], integer),
+                (minimum - 1, low), (-3, low),
+            ):
+                with (
+                    self.subTest(field=field, value=value),
+                    self.assertRaisesRegex(ConfigurationError, message),
+                ):
+                    Configuration.from_dict({**base, field: value})
+
     def test_unknown_fields_wrong_types_and_limits(self) -> None:
         mutations = [
             ("schema_version", True),
