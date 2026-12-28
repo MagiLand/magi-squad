@@ -159,11 +159,13 @@ class ExtendContract:
             error, "error: reviewer launch refused: budget_exhausted; "
             + NO_HINT)
         self.configure(automatic_review_extensions=1)
-        f.decision(budget=2)
+        f.review("needs_human")
+        question = "the pull request needs a Developer decision"
+        self.assertEqual(self.refusal(), [question])
+        f.decision(budget=3)
         f.review("needs_human")
         limit = ("a DECISION with budget= exists, and the Developer's budget"
                  " is a limit")
-        question = "the pull request needs a Developer decision"
         self.assertEqual(self.refusal(), [question, limit])
         f.decision()
         self.assertEqual(self.refusal(), [limit])
@@ -188,25 +190,28 @@ class ExtendContract:
 
     def test_the_step_and_a_second_extension(self) -> None:
         f = self.f
-        self.configure(max_review_passes=1, review_extension_step=2,
+        self.configure(review_extension_step=2,
                        automatic_review_extensions=2)
-        f.review("needs_human")
-        self.assertEqual(self.refusal(),
-                         ["the pull request needs a Developer decision"])
-        f.decision()
-        self.assertEqual(self.extend()["budget"], 3)
+        for _ in range(2):
+            f.review("needs_human")
+            f.decision()
+        # The setting now allows fewer reviews than the PR has used: the new
+        # budget counts from the reviews used.
+        self.configure(max_review_passes=1)
+        self.assertEqual(f.status()["budget"]["remaining"], -1)
+        self.assertEqual(self.extend()["budget"], 4)
         for line in (1, 2):
             f.review("changes_requested", [finding(line=line)])
         # The open findings do not hide the checkpoint.
         state = f.status()
         self.assertEqual(state["next_action"], "checkpoint")
         self.assertTrue(state["gates"]["unaddressed_findings"])
-        self.assertEqual(self.extend()["budget"], 5)
+        self.assertEqual(self.extend()["budget"], 6)
         state = f.status()
         self.assertEqual(state["next_action"], "address_findings")
-        self.assertEqual([e["budget"] for e in state["extensions"]], [3, 5])
+        self.assertEqual([e["budget"] for e in state["extensions"]], [4, 6])
         self.assertEqual(state["budget"], {
-            "effective": 5, "used": 3, "remaining": 2, "extension_step": 2,
+            "effective": 6, "used": 4, "remaining": 2, "extension_step": 2,
             "automatic_extension_available": False})
 
 
