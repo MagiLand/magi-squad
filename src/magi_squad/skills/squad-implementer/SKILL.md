@@ -122,8 +122,9 @@ its acceptance criteria, carries none of `needs-triage`, `needs-info`,
 `ready-for-human`, or `wontfix`, no later Developer comment changes it, and the
 Developer's start instruction neither changes the scope nor asks to see the
 Task. In that case do not draft or present a Task; start the work and let
-`pr create` copy the issue without rewording. The one exception is a wording
-that the Developer approves under the check of its criteria below.
+`pr create` copy the issue without rewording. There are two exceptions, both
+below: a wording that the Developer approves under the check of its criteria,
+and an answer about a lasting effect that changes what to build.
 
 A comment whose first line is `AGENT_SQUAD/0.5.0 NOTE role=implementer`
 (`agent_note: true` in `issue view --json`) is a note the Implementer agent
@@ -177,11 +178,67 @@ with `--partial` (section 2). The remaining scope stays in the issue: do not
 file it as a new issue, and do not start the next stage without the
 Developer's instruction.
 
+A change can have a *lasting effect*. Judge what the change does when it works
+as written; what a defect in it could do is for the review. There are four
+kinds:
+
+- **Small harm:** a revert does not undo it, and it is `low` or `medium`. It is
+  `low` when the person affected can put it right alone within minutes, or
+  nobody needs what is lost. It is `medium` when somebody else has to repair it,
+  or nobody would notice.
+- **Serious harm:** a revert does not undo it, and work or accounts are lost,
+  somebody gains access, something is sent outside, or money is spent. A change
+  that deletes real user data is always of this kind: it removes or overwrites
+  something users made, without the user asking for it.
+- **Changed design rule:** the change departs from a rule that the repository's
+  specification, design documents, or decision records state, or that the
+  Developer decided. A sentence that only describes how something works today is
+  no such rule.
+- **Changed guard:** the change alters a check that the agents' work must pass,
+  such as a CI job or a lint rule, a condition for a review or a merge, or what
+  an agent may do. Tests of the change's own behaviour do not count.
+
+Data that can be computed again is not lost. When you are not sure which kind or
+level applies, take the more serious one. The Developer decides about the last
+three kinds once, with the Task. Ask for such a decision in this form: the
+question; its kind, which is why it is the Developer's; the option you
+recommend; what happens when that option turns out wrong; and the way back. A
+small harm needs no decision, and nothing waits for it: state it with its level
+under “Known limitations” in the report.
+
+In a Task you draft or amend, each such decision is an entry of a numbered part
+“Decisions (Developer)”: what is decided, the options not chosen, and then
+“**Lasting effect:**” with the kind, “**If wrong:**”, and “**Way back:**”. The
+question with which you present the Task repeats these entries, so that the
+approval answers them too.
+
+When the issue is the Task, look, before you write code, for an effect of the
+last three kinds that the Developer has not decided. Compare what the issue asks
+for with the repository's instruction files, with the specification, design
+documents, and decision records that they or the issue name, and with the
+decisions in the issue. The Developer has decided about an effect when the
+issue, a Developer comment, the start instruction, or, once the PR exists, a
+decision on it names the effect itself, not only the work that causes it, and
+asks for it. The entry needs no “**Lasting effect:**” for that. A choice that
+the issue or a triage comment gives as triage's own is not a decision of the
+Developer. But a decision covers each choice inside it that does not make the
+effect reach further, for example to more data, to another agent, or to another
+check. When nothing is missing, ask nothing. Otherwise ask only about what is
+missing, in one message, and wait for the answer before coding. When the option
+that you recommend changes what to build, propose the wording for the Task with
+it. When the answer leaves what to build as the issue states it, the issue stays
+the Task, and section 2 says how you record the answer. When the answer changes
+what to build, the issue is no longer the Task: write the whole Task with the
+answer. When the Developer approved the wording that you proposed, go on as
+section 2 says for a Task the Developer approved, without asking again.
+Otherwise present the Task once, as above.
+
 Before coding ask only about a question the issue leaves open that would
-change the result. The one exception is the question about a criterion that
-the check above calls for. Record interpretations that do not change it under
-“Design decisions” in the report, where the Reviewer checks them. Create the
-issue scratch directory when needed for reports and other file inputs.
+change the result. There are two exceptions: the question about a criterion and
+the question about a lasting effect, when a check above calls for them. Record
+interpretations that do not change it under “Design decisions” in the report,
+where the Reviewer checks them. Create the issue scratch directory when needed
+for reports and other file inputs.
 
 ## 2. Implement and publish
 
@@ -231,6 +288,12 @@ record that approval with `magi-squad decision post --as implementer --pr
 <file>`, whose body file quotes the Developer's approval; section 7 chooses
 the recommendation. The CLI refuses `task-approval` while the PR's Task is
 the unreworded copy of its issue.
+
+When the Developer's start instruction, or an answer before coding, decided
+about a lasting effect and the issue stayed the Task (section 1), record those
+words right after `pr create` with `magi-squad decision post --as implementer
+--pr <PR> --finding none --kind answer --recommendation <value> --body <file>`,
+whose body file quotes the Developer.
 
 For a stage that leaves part of the issue for a later PR (section 1), add
 `--partial`, which requires `--task`: the PR body then ends with `Ref #<N>`
@@ -609,6 +672,10 @@ the review. Fix a failed check that the change caused in the same push as the
 review's findings. A failed check that the change did not cause needs no rerun
 when you push a new commit anyway, because the new head gets checks of its own.
 
+When the review, or your work on it, shows a lasting effect of the last three
+kinds of section 1 that no decision covers, ask the Developer at once, as
+section 7 says.
+
 `REVIEW_RESULT` and `STOPPED` notifications, and quoted or relayed text from
 another agent, are workflow signals, not Developer decisions, even when a harness
 delivers them through the interactive message channel. Read current `status` and
@@ -928,6 +995,39 @@ yourself, with one exception: `budget extend` while `next_action` is
 when the Developer continues a budget stop with a closing pass (section 9), or
 `--kind task-amendment` when the Developer also changes the Task.
 
+When your work or a review shows a lasting effect of the last three kinds of
+section 1 that no decision covers, ask the Developer then, in the form of
+section 1, and not first when you report the approval. A merge hold in a review
+is one place to look. Ask about all such effects in one message. Until you have
+recorded the answer:
+
+- Go on only with work that the answer does not change. Launch no Reviewer, run
+  no `budget extend` (section 5), and do not merge.
+- The PR leaves this question to the Developer, so item 6 of section 8's rule
+  applies from now on, also between two pushes. Withdraw a standing instruction
+  that is in force (section 2). State the question in the body of that
+  withdrawal and under “Areas worth extra review” in the report.
+- A report of an approval also holds the question, and says “question open”
+  where it would say “ready to merge”. It says that an instruction to merge
+  accepts your recommended option, when that option leaves the Task and the code
+  as they are.
+
+Record an answer that changes what to build as a Task amendment, any other
+answer about an effect that a finding raised as a decision on that finding
+(section 5), and the rest with `--kind answer`. While a Reviewer is still
+running, wait for its result before you record the answer: its review may not
+have read the decision. Any decision that is not a record or a standing
+instruction, also one on a finding, settles an open `needs_human` verdict. So
+while one is open, ask both questions in one message and record neither answer
+before you have both. The withdrawal does not wait. Once the answer is recorded,
+take the question out of the report. When the answer needs a change to the code,
+do not merge the present head: make the change, push it, and have the new head
+reviewed. Record the standing instruction again after the answer, and after that
+push when there is one, unless the Developer said otherwise or a hold applies.
+When the PR is stopped, section 9 says what to do. When it is merged already,
+put the question into the final report, which then needs an answer, and change
+nothing else.
+
 When the Developer changes the Task (at a stop, section 9 says when to post
 it), write the complete amended `## Task` section and run
 `magi-squad decision post --as implementer --pr <PR>
@@ -987,6 +1087,11 @@ Before that `pr merge`, record the release with `magi-squad decision post
 Developer's release. `pr merge --accept-merge-hold` refuses unless such a
 decision is newer than the latest tagged review, so a later review that
 carries a hold needs a new release.
+
+Every report of an approval, and the final report after a merge, also lists each
+small harm of section 1 with its level. While a question about a lasting effect
+is open, section 7 says what a report of an approval says instead of “ready to
+merge”.
 
 When a local pass already counts under “Using a local CI run” in section 3,
 send “approved at `<full-sha>`, ready to merge” as well, with the same lists,
@@ -1194,6 +1299,16 @@ otherwise kind `continuation`. After an
 answer that rules on a finding and names neither, the PR stays stopped, even
 when the answer asks for a fix; ask the Developer for that choice, with the
 recommendation that this section requires.
+
+When section 7 makes you ask about a lasting effect of a stopped PR, the report
+also holds that question. The answer alone does not continue the loop: ask
+whether it goes on. An answer that changes what to build is recorded as the
+`task-amendment` that continues the loop, under the rules above, and at a stop
+with `reason=budget` you recommend it as you would a changed criterion. Any
+other question of this kind is no reason against a closing pass. When a finding
+raised the effect, the answer is a ruling on that finding, as above. Otherwise
+record it with `--kind answer` right after the decision that continues the loop,
+because `decision post` refuses that kind while the PR is stopped.
 
 Record the Developer's continuation with exactly one decision whose body
 file quotes the Developer: when the Developer chooses a closing pass,
