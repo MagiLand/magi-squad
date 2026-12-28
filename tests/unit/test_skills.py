@@ -6064,122 +6064,140 @@ class LastingEffectSkillTests(unittest.TestCase):
         self.assertEqual(items[4], LASTING_TRIAGE)
 
     def test_the_specification_restates_the_rules(self) -> None:
+        # Each passage stands whole, so that a condition cannot change
+        # without its consequence (REV-1 of PR #267).
         # The headings also stand in section 2's links.
         body = self.spec.split("## 3. What Changes", 1)[1]
         rules = section(body, "### 12.2 `squad-implementer`", "### 12.3 ")
-        for text, statements in (
-            (section(body, "### 4.1 Developer", "### 4.2"), (
-                "- decides once about each lasting effect that needs a "
-                "decision (§3.8): with the Task, or, when the effect appears "
-                "later, as soon as the Implementer asks (#257);",)),
-            (section(body, "### 4.2 Implementer", "### 4.3"), (
-                "- asks the Developer about each lasting effect that needs a "
-                "decision and that no decision covers (§3.8), before coding "
-                "or as soon as the effect appears, and reports each small "
-                "harm with its level,",)),
-            (section(body, "### 7.6 Decisions", "### 7.7"), (
-                "It also withdraws the instruction when a question about a "
-                "lasting effect that no decision covers opens on the PR, and "
-                "records it again after the answer, and after the push when "
-                "the answer needs a change to the code, unless the Developer "
-                "said otherwise or a hold applies",)),
-            (section(body, "### 7.10 Approval", "## 8."), (
-                "**Small harms and open questions (#257).** "
-                "Each report of an approval, whatever `ci.summary` is, and "
-                "the report after a merge list each small harm (§3.8) with "
-                "its level, `low` or `medium`.",
-                "the report of an approval also holds that question and says "
-                "“question open” in place of “ready to merge”.",
-                "It says that an instruction to merge accepts the recommended "
-                "option, when that option leaves the Task and the code as "
-                "they are.",)),
-            (section(rules, "1. **Task statement", "2. **Implementation"), (
-                "**Lasting effects (#257).** §3.8 defines the four kinds of "
-                "lasting effect,",
-                "A small harm needs no decision, and nothing waits for it: "
-                "the Implementer states it with its level under “Known "
-                "limitations” in the report.",
-                "the question with which it presents the Task repeats these "
-                "entries, so that the approval answers them too.",
-                "the Implementer looks, before it writes code, for an effect "
-                "of the last three kinds that the Developer has not decided: "
-                "it compares what the issue asks for with the repository's "
-                "instruction files, with the specification, design documents, "
-                "and decision records that they or the issue name, and with "
-                "the decisions in the issue.",
-                "When nothing is missing, it asks nothing. Otherwise it asks "
-                "only about what is missing, in one message and in the form "
-                "of §3.8, and waits for the answer before coding; when the "
-                "option that it recommends changes what to build, it proposes "
-                "the wording for the Task with it.",
-                "the issue stays the Task, and rule 2 says how the answer is "
-                "recorded. When the answer changes what to build, the issue "
-                "is no longer the Task: "
-                "the Implementer writes the whole Task with the answer. When "
-                "the Developer approved the wording that it proposed, it goes "
-                "on as rule 2 says for a Task the Developer approved, without "
-                "asking again; otherwise it presents the Task once, as "
-                "above.",)),
-            (section(rules, "2. **Implementation", "3. **Request"), (
-                "decided about a lasting effect and the issue stayed the Task "
-                "(rule 1), record those words right after `pr create` with "
-                "`decision post --finding none --kind answer`, whose body "
-                "file quotes the Developer (#257);",)),
-            (section(rules, "5. **Handling", "6. **Non-blocking"), (
-                "shows a lasting effect of the last three kinds of §3.8 that "
-                "no decision covers, ask the Developer at once, as rule 7 "
-                "says (#257);",)),
-            (section(rules, "7. **Needs-human", "8. **Approval"), (
-                "**A question about a lasting effect (#257).** When the work "
-                "or a review shows",
-                "in the form of §3.8, and not first when it reports the "
-                "approval; a merge hold in a review is one place to look. It "
-                "asks about all such effects in one message. Until it has "
-                "recorded the answer: "
-                "(1) it goes on only with work that the answer does not "
-                "change, launches no Reviewer, runs no `budget extend` (rule "
-                "5), and does not merge;",
-                "applies from then on, also between two pushes: it withdraws "
-                "a standing instruction that is in force (rule 2),",
-                "says “question open” where it would say “ready to merge”,",
-                "It records an answer that changes what to build as a Task "
-                "amendment, any other answer about an effect that a finding "
-                "raised as a decision on that finding (rule 5), and the rest "
-                "with `--kind answer`.",
-                "While a Reviewer is still running, it waits for its result "
-                "before it records the answer,",
-                "asks both questions in one message and records neither "
-                "answer before it has both; the withdrawal does not wait. "
-                "Once the answer is recorded, it takes the question out of "
-                "the report.",
-                "it does not merge the present head: it makes the change, "
-                "pushes it, and has the new head reviewed. It records the "
-                "standing instruction again after the answer, and after that "
-                "push when there is one, unless the Developer said otherwise "
-                "or a hold applies. When the PR is stopped, rule 9 says what "
-                "to do. When it is merged already, "
-                "the question goes into the final report, which then needs an "
-                "answer,",)),
-            (section(rules, "8. **Approval", "9. **Manual"), (
-                "Every report of an approval, and the final report after a "
-                "merge, also lists each small harm of §3.8 with its level;",
-                "rule 7 says what a report of an approval says instead of "
-                "“ready to merge” (#257).",)),
-            (section(rules, "9. **Manual", "10. **Handoff"), (
-                "When rule 7 makes the Implementer ask about a lasting effect "
-                "of a stopped PR, the report also holds that question (#257). "
-                "The answer alone does not continue the loop: the Implementer "
-                "asks whether it goes on. An answer that changes what to "
-                "build is recorded as the `task-amendment` that continues the "
-                "loop, under the rules above, and at a stop with "
-                "`reason=budget` the Implementer recommends it as it would a "
-                "changed criterion. Any other question of this kind is no "
-                "reason against a closing pass. When a finding raised the "
-                "effect, the answer is a ruling on that finding, as above. "
-                "Otherwise the Implementer records it with `--kind answer` "
-                "right after the decision that continues the loop,",)),
+        for text, passage in (
+            (section(body, "### 4.1 Developer", "### 4.2"),
+             "- decides once about each lasting effect that needs a decision "
+             "(§3.8): with the Task, or, when the effect appears later, as "
+             "soon as the Implementer asks (#257);"),
+            (section(body, "### 4.2 Implementer", "### 4.3"),
+             "- asks the Developer about each lasting effect that needs a "
+             "decision and that no decision covers (§3.8), before coding or "
+             "as soon as the effect appears, and reports each small harm "
+             "with its level, under the rules of §12.2 rules 1, 7, and 8 "
+             "(#257);"),
+            (section(body, "### 7.6 Decisions", "### 7.7"),
+             "It also withdraws the instruction when a question about a "
+             "lasting effect that no decision covers opens on the PR, and "
+             "records it again after the answer, and after the push when the "
+             "answer needs a change to the code, unless the Developer said "
+             "otherwise or a hold applies (§3.8, §12.2 rule 7, #257)."),
+            (section(body, "### 7.10 Approval", "## 8."),
+             "**Small harms and open questions (#257).** Each report of an "
+             "approval, whatever `ci.summary` is, and the report after a "
+             "merge list each small harm (§3.8) with its level, `low` or "
+             "`medium`. While a question about a lasting effect that no "
+             "decision covers is open (§12.2 rule 7), the report of an "
+             "approval also holds that question and says “question open” in "
+             "place of “ready to merge”. It says that an instruction to "
+             "merge accepts the recommended option, when that option leaves "
+             "the Task and the code as they are."),
+            (section(rules, "1. **Task statement", "2. **Implementation"),
+             "**Lasting effects (#257).** §3.8 defines the four kinds of "
+             "lasting effect, the form of a decision about one, and when a "
+             "decision covers an effect, and section 1 of the skill states "
+             "all three. A small harm needs no decision, and nothing waits "
+             "for it: the Implementer states it with its level under “Known "
+             "limitations” in the report. In a Task that it drafts or "
+             "amends, each decision about an effect of the last three kinds "
+             "is an entry of the numbered part “Decisions (Developer)”, and "
+             "the question with which it presents the Task repeats these "
+             "entries, so that the approval answers them too. When the issue "
+             "is the Task, the Implementer looks, before it writes code, for "
+             "an effect of the last three kinds that the Developer has not "
+             "decided: it compares what the issue asks for with the "
+             "repository's instruction files, with the specification, design "
+             "documents, and decision records that they or the issue name, "
+             "and with the decisions in the issue. When nothing is missing, "
+             "it asks nothing. Otherwise it asks only about what is missing, "
+             "in one message and in the form of §3.8, and waits for the "
+             "answer before coding; when the option that it recommends "
+             "changes what to build, it proposes the wording for the Task "
+             "with it. When the answer leaves what to build as the issue "
+             "states it, the issue stays the Task, and rule 2 says how the "
+             "answer is recorded. When the answer changes what to build, the "
+             "issue is no longer the Task: the Implementer writes the whole "
+             "Task with the answer. When the Developer approved the wording "
+             "that it proposed, it goes on as rule 2 says for a Task the "
+             "Developer approved, without asking again; otherwise it "
+             "presents the Task once, as above."),
+            (section(rules, "2. **Implementation", "3. **Request"),
+             "when the Developer's start instruction, or an answer before "
+             "coding, decided about a lasting effect and the issue stayed "
+             "the Task (rule 1), record those words right after `pr create` "
+             "with `decision post --finding none --kind answer`, whose body "
+             "file quotes the Developer (#257);"),
+            (section(rules, "5. **Handling", "6. **Non-blocking"),
+             "when the review, or the Implementer's work on it, shows a "
+             "lasting effect of the last three kinds of §3.8 that no "
+             "decision covers, ask the Developer at once, as rule 7 says "
+             "(#257);"),
+            (section(rules, "7. **Needs-human", "8. **Approval"),
+             "**A question about a lasting effect (#257).** When the work or "
+             "a review shows a lasting effect of the last three kinds of "
+             "§3.8 that no decision covers, the Implementer asks the "
+             "Developer then, in the form of §3.8, and not first when it "
+             "reports the approval; a merge hold in a review is one place to "
+             "look. It asks about all such effects in one message. Until it "
+             "has recorded the answer: (1) it goes on only with work that "
+             "the answer does not change, launches no Reviewer, runs no "
+             "`budget extend` (rule 5), and does not merge; (2) the PR "
+             "leaves this question to the Developer, so item 6 of the rule "
+             "quoted in rule 8 applies from then on, also between two "
+             "pushes: it withdraws a standing instruction that is in force "
+             "(rule 2), and states the question in the body of that "
+             "withdrawal and under “Areas worth extra review” in the report; "
+             "(3) a report of an approval also holds the question, says "
+             "“question open” where it would say “ready to merge”, and says "
+             "that an instruction to merge accepts the recommended option, "
+             "when that option leaves the Task and the code as they are. It "
+             "records an answer that changes what to build as a Task "
+             "amendment, any other answer about an effect that a finding "
+             "raised as a decision on that finding (rule 5), and the rest "
+             "with `--kind answer`. While a Reviewer is still running, it "
+             "waits for its result before it records the answer, because "
+             "that review may not have read the decision. Any decision that "
+             "is not a record or a standing instruction, also one on a "
+             "finding, settles an open `needs_human` verdict (§7.9), so "
+             "while one is open the Implementer asks both questions in one "
+             "message and records neither answer before it has both; the "
+             "withdrawal does not wait. Once the answer is recorded, it "
+             "takes the question out of the report. When the answer needs a "
+             "change to the code, it does not merge the present head: it "
+             "makes the change, pushes it, and has the new head reviewed. It "
+             "records the standing instruction again after the answer, and "
+             "after that push when there is one, unless the Developer said "
+             "otherwise or a hold applies. When the PR is stopped, rule 9 "
+             "says what to do. When it is merged already, the question goes "
+             "into the final report, which then needs an answer, and the "
+             "Implementer changes nothing else."),
+            (section(rules, "8. **Approval", "9. **Manual"),
+             "Every report of an approval, and the final report after a "
+             "merge, also lists each small harm of §3.8 with its level; "
+             "while a question about a lasting effect is open, rule 7 says "
+             "what a report of an approval says instead of “ready to merge” "
+             "(#257)."),
+            (section(rules, "9. **Manual", "10. **Handoff"),
+             "When rule 7 makes the Implementer ask about a lasting effect "
+             "of a stopped PR, the report also holds that question (#257). "
+             "The answer alone does not continue the loop: the Implementer "
+             "asks whether it goes on. An answer that changes what to build "
+             "is recorded as the `task-amendment` that continues the loop, "
+             "under the rules above, and at a stop with `reason=budget` the "
+             "Implementer recommends it as it would a changed criterion. Any "
+             "other question of this kind is no reason against a closing "
+             "pass. When a finding raised the effect, the answer is a ruling "
+             "on that finding, as above. Otherwise the Implementer records "
+             "it with `--kind answer` right after the decision that "
+             "continues the loop, because `decision post` refuses that kind "
+             "while the PR is stopped."),
         ):
-            self.assert_each(statements, text)
+            with self.subTest(passage=passage[:60]):
+                self.assertIn(passage, text)
 
     def test_the_other_documents_state_it(self) -> None:
         self.assert_each((
