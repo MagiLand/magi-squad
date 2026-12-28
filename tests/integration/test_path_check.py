@@ -312,7 +312,9 @@ def shape(value: object) -> object:
 
 # What the run of matching_run gave at the base of this change, 1a4c276,
 # on each fake. To capture it again, check out that commit's src/ and run
-# python -m tests.integration.test_path_check capture <its src folder>.
+# PYTHONPATH=src:. python -m tests.integration.test_path_check capture
+# <its src folder>. Then rename the gate same_head_requires_rejections to
+# same_head_requires_no_fix in the file, as #225 did.
 BASE_RUNS = PROJECT_ROOT / "tests/fixtures/path_check_base_runs.json"
 
 
@@ -328,6 +330,9 @@ def matching_run(f: ForgeFixture, configured: bool,
     the forge and Herdr calls, with what differs between fixtures
     replaced. ``source`` runs another CLI's sources."""
     f.initialize()
+    if source is not None:
+        # Before pr create, whose ownership record that CLI must accept.
+        f.use_source(source)
     f.candidate()
     f.create_pr()
     if configured:
@@ -345,8 +350,6 @@ def matching_run(f: ForgeFixture, configured: bool,
     f.git("commit", "-q", "-m", "test: add files", cwd=f.worktree)
     f.git("push", "-q", "origin", "HEAD", cwd=f.worktree)
     head = f.git("rev-parse", "HEAD", cwd=f.worktree)
-    if source is not None:
-        f.use_source(source)
     start = len(f.read_model()["calls"])
     herdr = len(f.herdr_model()["calls"])
     outputs = {}
