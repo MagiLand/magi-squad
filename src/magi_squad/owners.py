@@ -13,6 +13,7 @@ from .herdr import (
     HerdrAgent,
     HerdrClient,
     HerdrSession,
+    not_running,
     runs,
 )
 from .initialization import (
@@ -81,13 +82,16 @@ def named_owner(repository: Repository, owner: dict) -> str:
         "implementer", repository.configuration.implementer.agent_name)
 
 
-def record_owner(repository: Repository, record: Path) -> str:
-    """The owner of a started issue. Like version 1, a missing record holds
-    no name; one that is not valid is an error (exit 3)."""
-    return named_owner(
+def recorded_owner(
+    repository: Repository, record: Path,
+) -> tuple[bool, str]:
+    """Whether a started issue has a record, and its owner. Like version 1,
+    a missing record holds no name; one that is not valid is an error (exit
+    3)."""
+    present = entry_remains(record)
+    return present, named_owner(
         repository,
-        read_implementation(repository, record) if entry_remains(record)
-        else {},
+        read_implementation(repository, record) if present else {},
     )
 
 
@@ -99,7 +103,7 @@ def issue_owner(repository: Repository, issue: int) -> str:
             f"issue #{issue} has no owner: no worktree is registered at"
             f" {path}"
         )
-    return record_owner(repository, linked_record(repository, path))
+    return recorded_owner(repository, linked_record(repository, path))[1]
 
 
 def pr_owner(repository: Repository, pr: int) -> str:
@@ -107,16 +111,26 @@ def pr_owner(repository: Repository, pr: int) -> str:
     has none (exit 1), not even the bare prefix; a record that is not valid
     is an error (exit 3)."""
     found = [record for _, _, record in named_implementations(repository, pr)]
-    if len(found) != 1:
-        raise MagiSquadError(
-            f"PR #{pr} has no owner: " + (
-                "several ownership records name it: "
-                + ", ".join(map(str, found)) if found
-                else "no ownership record of a worktree under the worktree"
-                " root names it"
-            ) + "; the Developer inspects the worktrees"
-        )
-    return record_owner(repository, found[0])
+    if len(found) == 1:
+        # The record can have changed or gone since it was found, and then it
+        # names this PR no more (REV-2 of PR #269).
+        try:
+            owner = read_implementation(repository, found[0])
+        except RetainedError:
+            if entry_remains(found[0]):
+                raise
+        else:
+            if owner["pr"] == pr:
+                return named_owner(repository, owner)
+        found = []
+    raise MagiSquadError(
+        f"PR #{pr} has no owner: " + (
+            "several ownership records name it: "
+            + ", ".join(map(str, found)) if found
+            else "no ownership record of a worktree under the worktree"
+            " root names it"
+        ) + "; the Developer inspects the worktrees"
+    )
 
 
 def reported_pr_owner(repository: Repository, pr: int) -> str | None:
@@ -166,12 +180,11 @@ def unfinished_issues(
 
 
 def left_unfinished(
-    repository: Repository, client: HerdrClient,
+    owned: list[OwnedIssue], client: HerdrClient,
 ) -> list[OwnedIssue] | None:
-    """The unfinished issues whose owner is gone; null when a session or
+    """The issues of ``owned`` whose owner is gone; null when a session or
     the directory of an agent with an owner's name could not be read."""
     survey = client.survey()
-    owned = owned_issues(repository)
     owners = {entry["implementer"] for entry in owned}
     named = [
         agent for found in survey for agent in found.agents
@@ -204,15 +217,8 @@ def running_caller(
                 f"its name is neither {implementer.agent_name!r} nor one of"
                 f" {implementer.pool[0]} to {implementer.pool[-1]}"
             )
-        elif agent.kind is None:
-            reason += "it is still starting"
-        elif agent.kind != implementer.kind.value:
-            reason += (
-                f"it has the kind {agent.kind!r}, not"
-                f" {implementer.kind.value!r}"
-            )
         else:
-            reason += f"it does not work in {repository.primary}"
+            reason += str(not_running(agent, repository))
     raise MagiSquadError(
         f"{reason}; the Developer starts an Implementer with magi-squad"
         " implementer launch"
@@ -222,12 +228,15 @@ def running_caller(
 def own_name(repository: Repository) -> dict:
     """``implementer name``: the caller's name, and what others left."""
     client = HerdrClient(repository.primary, repository=repository)
+    # Read before the agents are listed: an Implementer that is launched and
+    # takes an issue over in between is no owner that has gone.
+    owned = owned_issues(repository)
     session, agent = running_caller(repository, client)
     return {
         "implementer": agent.name,
         "session": session.name,
         "pane": agent.pane,
-        "left_unfinished": left_unfinished(repository, client),
+        "left_unfinished": left_unfinished(owned, client),
     }
 
 
@@ -469,8 +478,18 @@ def reassign_issue(
     caller takes the issue over, which needs an owner that is gone.
     """
     client = HerdrClient(repository.primary, repository=repository)
-    name = chosen_name(repository, to, client)
     path = issue_worktree(repository, issue)
+    checked = failure = None
+    if to is None:
+        # The owner as it was before the agents are listed. One that takes
+        # the issue over later can be missing in that listing, and the read
+        # under the lock finds it (REV-1 of PR #269).
+        try:
+            checked = recorded_owner(
+                repository, linked_record(repository, path))
+        except (MagiSquadError, OSError) as error:
+            failure = error
+    name = chosen_name(repository, to, client)
     worktree = registered_worktree(repository, path)
     if worktree is None:
         raise MagiSquadError(f"no worktree is registered at {path}")
@@ -478,16 +497,15 @@ def reassign_issue(
         raise MagiSquadError(f"no branch is checked out in {path}")
     record = linked_record(repository, path)
 
-    checked = None
-    if to is None:
-        checked = entry_remains(record), record_owner(repository, record)
-        if checked[1] != name:
-            refuse_present_owner(checked[1], issue, client)
+    if failure is not None:
+        raise failure
+    if checked is not None and checked[1] != name:
+        refuse_present_owner(checked[1], issue, client)
     previous = None
     with ownership_lock(record):
         if checked is not None:
             # Another command can have written the record since the check.
-            now = entry_remains(record), record_owner(repository, record)
+            now = recorded_owner(repository, record)
             if now != checked:
                 raise GateError(
                     f"the ownership record of issue #{issue} changed while"

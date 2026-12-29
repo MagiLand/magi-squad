@@ -365,7 +365,7 @@ def named_implementations(
 
     A worktree counts whatever it has checked out, a detached HEAD included:
     the branch is checked only for the single candidate. A worktree whose
-    Git identity cannot be proved, or whose record is a symlink,
+    Git identity cannot be proved, or whose record is no regular file,
     unreadable, or names another PR, is not a candidate.
     """
     root = repository.resolve_root(repository.configuration.worktree_root)
@@ -376,7 +376,7 @@ def named_implementations(
             continue
         try:
             record = linked_record(repository, worktree.root, worktrees)
-            if record.is_symlink() or not record.exists():
+            if record.is_symlink() or not record.is_file():
                 continue
             owner = decode_json(record.read_text())
         except (MagiSquadError, OSError, ValueError):

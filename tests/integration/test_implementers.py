@@ -3,7 +3,9 @@ and of a pull request (#128, #254)."""
 
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import fcntl
+import io
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,7 @@ from tests.forge_support import (
     ForgeFixture, ForgejoFixture, is_write, with_the_search_of_254,
 )
 from magi_squad import merging, owners
+from magi_squad.cli import main
 from magi_squad.forge import make_forge
 from magi_squad.initialization import (
     MagiSquadError, load_initialized_repository,
@@ -145,6 +148,20 @@ class Fixture:
             "issue", "start", "--as", "implementer", "--issue", str(issue),
             "--branch", branch or f"issue-{issue}", *options,
             expected=expected, cwd=self.f.repo)
+
+    def here(self, *args: str, expected: int = 0) -> dict:
+        """Run the CLI in this process, where a test can replace a part of
+        it. The shell of the pane ``own`` is then this process's parent."""
+        output, error = io.StringIO(), io.StringIO()
+        self.f.herdr_settings(shells={"own": os.getppid()})
+        with patch.dict(os.environ, self.f.env, clear=True), \
+                contextlib.chdir(self.f.repo), \
+                contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(error):
+            code = main([*args, "--json"])
+        self.assertEqual(code, expected, error.getvalue())
+        return (json.loads(output.getvalue()) if code == 0
+                else {"error": error.getvalue().strip()})
 
     def reassign(
         self, issue: int, to: str | None = None, expected: int = 0,
@@ -801,6 +818,67 @@ class OwnerTests(Fixture, unittest.TestCase):
                 self.refused_create(3, "record is not valid", str(record))
                 self.assertEqual(self.view(), (None, None))
 
+    def test_the_record_changes_after_it_was_found(self) -> None:
+        """REV-2 of PR #269: a record that no longer names the PR gives it
+        no owner, neither the bare prefix nor the owner of another PR."""
+        f = self.f
+        f.decision(kind="continuation", body="Go on.")
+        self.running(ALFA, BRAVO, PREFIX)
+        record, original = self.record(1), self.record(1).read_text()
+        named = owners.named_implementations
+        for name, change, code, says in (
+            ("gone", record.unlink, 1, "PR #1 has no owner"),
+            ("another PR", lambda: self.edit(1, pr=2, implementer=BRAVO), 1,
+             "PR #1 has no owner"),
+            ("no PR", lambda: self.edit(1, pr=None), 1,
+             "PR #1 has no owner"),
+            ("not valid", lambda: self.edit(1, "branch"), 3,
+             "record is not valid"),
+        ):
+            def found_then_changed(*args: object) -> list:
+                found = named(*args)
+                change()
+                return found
+
+            for command in (*self.reviewers, *self.handoffs, None):
+                with self.subTest(name, command=command):
+                    record.write_text(original)
+                    start = len(self.herdr_calls())
+                    with patch.object(owners, "named_implementations",
+                                      found_then_changed):
+                        if command is None:
+                            self.assertIsNone(self.here(
+                                "status", "--pr", "1")["implementer"])
+                            continue
+                        self.assertIn(says, self.here(
+                            *command, expected=code)["error"])
+                    self.assertEqual(self.prompts(start), [])
+                    self.assertFalse(
+                        list(self.root.glob("reviewer-*")))
+
+    def test_a_record_that_is_no_regular_file(self) -> None:
+        """REV-7 of PR #269: a named pipe without a writer blocks its
+        reader."""
+        self.f.decision(kind="continuation", body="Go on.")
+        self.record(1).unlink()
+        os.mkfifo(self.record(1))
+        self.assertEqual(self.view(), (None, None))
+        start = len(self.herdr_calls())
+        for command in self.reviewers:
+            self.assertIn("PR #1 has no owner",
+                          self.f.cli(*command, expected=1)["error"])
+        self.assertEqual(self.prompts(start), [])
+
+    def test_a_malformed_listing_sends_nothing(self) -> None:
+        """REV-4 of PR #269."""
+        self.f.decision(kind="continuation", body="Go on.")
+        self.f.herdr_settings(implementers=[
+            self.agent(ALFA, status=["idle"])])
+        self.refused((*self.reviewers, *self.handoffs), 1,
+                     "no running Herdr session holds Implementer",
+                     "could not be read: fixture (Herdr agent listing has an"
+                     " invalid agent_status)")
+
     def test_the_owner_must_run_in_the_session(self) -> None:
         self.f.decision(kind="continuation", body="Go on.")
         four = (*self.reviewers, *self.handoffs)
@@ -810,6 +888,9 @@ class OwnerTests(Fixture, unittest.TestCase):
             ("another repository",
              (self.agent(ALFA, cwd=str(self.f.root)),),
              f": it does not work in {self.f.repo}"),
+            ("no directory",
+             (self.agent(ALFA, cwd=str(self.f.repo / "absent")),),
+             ": Herdr reports no usable working directory for it"),
             ("another kind", (self.agent(ALFA, kind="claude"),),
              ": it has the kind 'claude', not 'codex'"),
             ("starting", (self.agent(ALFA, kind=None),),

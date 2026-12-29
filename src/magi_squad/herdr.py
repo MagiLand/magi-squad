@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+import contextlib
 from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 
 from .initialization import (
@@ -295,9 +298,11 @@ class HerdrClient:
             try:
                 if self._repository is None:
                     raise HerdrError("this Herdr client has no repository")
-                roots = self._checkouts(self._repository)
+                checkouts = _identities(
+                    w.root for w in list_worktrees(self._repository.primary)
+                )
                 self._survey = tuple(
-                    self._list_agents(session, roots)
+                    self._list_agents(session, checkouts)
                     for session in self.sessions() if session.running
                 )
             except HerdrError as error:
@@ -307,19 +312,34 @@ class HerdrClient:
         return self._survey
 
     def _list_agents(
-        self, session: HerdrSession, roots: list[Path],
+        self, session: HerdrSession, checkouts: set[tuple[int, int]],
     ) -> SessionAgents:
+        """The agents of a session, or why it could not be read. An entry
+        that is malformed makes the whole listing so: it could hide an owner
+        or invent one."""
         try:
             result = self._response_result(
-                self._run(("agent", "list"), socket_path=session.socket_path),
+                self._run(
+                    ("agent", "list"), socket_path=session.socket_path,
+                    strict=True,
+                ),
                 expected_type="agent_list",
             )
             values = result.get("agents")
             if not isinstance(values, list):
                 raise HerdrError("Herdr agent listing has no agents array")
-            return SessionAgents(session, tuple(
-                _listed_agent(value, roots) for value in values
-            ))
+            agents = tuple(
+                _listed_agent(value, checkouts, self._removed_worktrees)
+                for value in values
+            )
+            for field, given in (
+                ("name", [a.name for a in agents if a.name is not None]),
+                ("pane_id", [a.pane for a in agents]),
+            ):
+                if len(set(given)) != len(given):
+                    raise HerdrError(
+                        f"Herdr agent listing gives one {field} twice")
+            return SessionAgents(session, agents)
         except HerdrError as error:
             return SessionAgents(session, (), format_herdr_error(str(error)))
 
@@ -386,24 +406,14 @@ class HerdrClient:
         for that session read it. The name need not be one of the present
         configuration (§5.2, #254)."""
         found = self._resolved()
-        implementer = self._repository.configuration.implementer
         agent = found.named(name)
-        if agent is None:
-            detail = ""
-        elif agent.kind is None:
-            detail = ": it is still starting"
-        elif agent.kind != implementer.kind.value:
-            detail = (
-                f": it has the kind {agent.kind!r}, not"
-                f" {implementer.kind.value!r}"
-            )
-        elif not agent.here:
-            detail = f": it does not work in {self._repository.primary}"
-        else:
+        reason = None if agent is None else not_running(
+            agent, self._repository)
+        if agent is not None and reason is None:
             return
         raise HerdrError(
             f"Implementer {name!r} does not run in the Herdr session"
-            f" {found.session.name}{detail}"
+            f" {found.session.name}" + (f": {reason}" if reason else "")
         )
 
     def use_inherited_session(self) -> None:
@@ -475,13 +485,6 @@ class HerdrClient:
         raise HerdrSessionError(
             f"no running Herdr session holds {wanted}{detail}", ()
         )
-
-    def _checkouts(self, repository: Repository) -> list[Path]:
-        """Where an Implementer of this repository may work (§8.2)."""
-        return [
-            *(w.root for w in list_worktrees(repository.primary)),
-            *self._removed_worktrees,
-        ]
 
     def _verify_session_addressing(self) -> None:
         """Prove that Herdr offers the listing and honours the socket path."""
@@ -927,7 +930,10 @@ class HerdrClient:
         *,
         allow_failure: bool = False,
         socket_path: str | None = None,
+        strict: bool = False,
     ) -> subprocess.CompletedProcess[str]:
+        """Run Herdr. ``strict`` refuses output that is not valid UTF-8,
+        which is otherwise read with replacement characters."""
         executable = self._resolve_executable()
         environment = None
         listing = arguments[:2] == ("session", "list")
@@ -954,7 +960,7 @@ class HerdrClient:
                 shell=False,
                 text=True,
                 encoding="utf-8",
-                errors="replace",
+                errors="strict" if strict else "replace",
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=self._timeout_seconds,
@@ -962,6 +968,10 @@ class HerdrClient:
         except subprocess.TimeoutExpired as error:
             command = " ".join(("herdr", *arguments))
             raise HerdrError(f"{command} timed out") from error
+        except UnicodeDecodeError as error:
+            command = " ".join(("herdr", *arguments))
+            raise HerdrError(
+                f"the output of {command} is not valid UTF-8") from error
         except OSError as error:
             raise HerdrError(f"could not run Herdr: {error}") from error
         if result.returncode != 0 and not allow_failure:
@@ -1036,27 +1046,68 @@ def runs(agent: HerdrAgent, implementer: ImplementerConfiguration) -> bool:
     )
 
 
-def _listed_agent(value: object, roots: list[Path]) -> HerdrAgent:
+def not_running(agent: HerdrAgent, repository: Repository) -> str | None:
+    """Why an agent is no Implementer that runs, whatever its name is;
+    null when only the name could stand against it."""
+    kind = repository.configuration.implementer.kind.value
+    if agent.kind is None:
+        return "it is still starting"
+    if agent.kind != kind:
+        return f"it has the kind {agent.kind!r}, not {kind!r}"
+    if agent.here is None:
+        return "Herdr reports no usable working directory for it"
+    if not agent.here:
+        return f"it does not work in {repository.primary}"
+    return None
+
+
+def _listed_agent(
+    value: object, checkouts: set[tuple[int, int]],
+    removed: tuple[Path, ...],
+) -> HerdrAgent:
+    """One entry, which Herdr's schema lets have no name, no kind while the
+    agent starts, and no working directory, but always a state and a pane."""
     if not isinstance(value, dict):
         raise HerdrError("Herdr agent listing has an invalid entry")
-    texts = []
-    for field in ("name", "agent"):
-        text = value.get(field)
-        if text is not None and not isinstance(text, str):
-            raise HerdrError(f"Herdr agent listing has an invalid {field}")
-        texts.append(text or None)
     status = value.get("agent_status")
+    if not isinstance(status, str) or status not in AGENT_STATES:
+        raise HerdrError("Herdr agent listing has an invalid agent_status")
     return HerdrAgent(
-        *texts,
-        status if isinstance(status, str) else "unknown",
+        *(
+            None if value.get(field) is None
+            else _required_text(value[field], f"Herdr agent {field}")
+            for field in ("name", "agent")
+        ),
+        status,
         _required_text(value.get("pane_id"), "Herdr agent pane_id"),
-        _is_inside(value.get("cwd"), roots),
+        _is_inside(value.get("cwd"), checkouts, removed),
     )
 
 
-def _is_inside(cwd: object, roots: list[Path]) -> bool | None:
-    """Whether an agent's directory is in, or below, one of the checkouts;
-    null when it is not a usable directory name."""
+def _identity(path: Path) -> tuple[int, int]:
+    found = os.stat(path)
+    return found.st_dev, found.st_ino
+
+
+def _identities(paths: Iterable[Path]) -> set[tuple[int, int]]:
+    """The directories behind the paths, leaving out what is not there."""
+    found = set()
+    for path in paths:
+        with contextlib.suppress(OSError):
+            found.add(_identity(path))
+    return found
+
+
+def _is_inside(
+    cwd: object, checkouts: set[tuple[int, int]], removed: tuple[Path, ...],
+) -> bool | None:
+    """Whether an agent's directory is, or is below, one of the checkouts;
+    null when it is not a usable directory (§8.2).
+
+    Directories are compared by their identity in the file system, because
+    one directory can have several spellings, for example where case does not
+    count. A removed worktree has only its path left.
+    """
     if (
         not isinstance(cwd, str) or "\x00" in cwd
         or not Path(cwd).is_absolute()
@@ -1064,9 +1115,14 @@ def _is_inside(cwd: object, roots: list[Path]) -> bool | None:
         return None
     try:
         resolved = Path(cwd).resolve()
+        path = (resolved, *resolved.parents)
+        if any(root in path for root in removed):
+            return True
+        if not stat.S_ISDIR(os.stat(resolved).st_mode):
+            return None
+        return any(_identity(part) in checkouts for part in path)
     except (OSError, RuntimeError):
         return None
-    return any(root == resolved or root in resolved.parents for root in roots)
 
 
 def parent_processes() -> list[int]:

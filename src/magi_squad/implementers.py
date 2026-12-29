@@ -72,13 +72,14 @@ def launch(
         raise MagiSquadError(NO_FREE_NAME)
     # Standard error stays the pane's, for the one line after a failure.
     # Standard output does not, so that nothing that reads it waits for the
-    # helper. -P: a file of the repository must not hide a module.
+    # helper. -P: a file of the repository must not hide a module. It keeps
+    # the working directory, so that a relative PATH still finds Herdr.
     subprocess.Popen(
         [
             sys.executable, "-P", "-m", "magi_squad.implementers",
             session.name, session.socket_path, pane, *agent_args,
         ],
-        cwd=repository.primary, shell=False, start_new_session=True,
+        shell=False, start_new_session=True,
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
     )
     return {
@@ -167,9 +168,14 @@ def start_first_free(
     pane: str, agent_args: tuple[str, ...],
 ) -> str:
     """Start the Implementer under the first name that Herdr accepts."""
+    found = agents_of(client, session)
     deadline = time.monotonic() + SHELL_READY_TIMEOUT_SECONDS
-    names = free_names(repository, agents_of(client, session))
-    while names:
+    taken: set[str] = set()
+    # The records are read again for each try, because an unfinished issue
+    # can have been given to a free name in the meantime.
+    while names := [
+        name for name in free_names(repository, found) if name not in taken
+    ]:
         try:
             client.start_agent(
                 names[0], repository.configuration.implementer.kind, pane,
@@ -179,7 +185,7 @@ def start_first_free(
         except HerdrCommandError as error:
             if error.code == "agent_name_taken":
                 # Another launch was faster.
-                names.pop(0)
+                taken.add(names[0])
             elif (
                 error.code != "agent_pane_busy"
                 or time.monotonic() >= deadline

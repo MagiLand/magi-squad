@@ -718,11 +718,18 @@ class SessionResolutionTests(unittest.TestCase):
         link.symlink_to(self.primary / "sub")
         cycle = self.root / "cycle"
         cycle.symlink_to("cycle")
+        (self.primary / "file").touch()
+        # Another spelling of one directory, where case does not count.
+        shouted = self.root / "REPOSITORY"
+        spellings = [
+            ({"cwd": str(path)}, True) for path in (shouted, shouted / "SUB")
+        ] if shouted.exists() else []
         for implementer, matches in (
             ({}, True),
             ({"cwd": str(self.primary / "sub/directory")}, True),
             ({"cwd": str(self.linked)}, True),
             ({"cwd": str(link / "directory")}, True),
+            ({"cwd": f"{self.linked}/../repository/sub"}, True),
             ({"name": "implementer-alfa"}, True),
             ({"name": "implementer-zulu"}, True),
             (False, False),
@@ -738,6 +745,11 @@ class SessionResolutionTests(unittest.TestCase):
             ({"cwd": "repository"}, False),
             ({"cwd": str(cycle)}, False),
             ({"cwd": None}, False),
+            # No directory, although the path lies in the checkout.
+            ({"cwd": str(self.primary / "file")}, False),
+            ({"cwd": str(self.primary / "file/below")}, False),
+            ({"cwd": str(self.primary / "absent")}, False),
+            *spellings,
         ):
             with self.subTest(implementer=implementer):
                 self.sessions({"implementer": implementer})
@@ -766,7 +778,8 @@ class SessionResolutionTests(unittest.TestCase):
             ("elsewhere", [{**alfa, **away}, bravo],
              {"implementer-alfa": f": it does not work in {self.primary}"}),
             ("no usable directory", [{**alfa, "cwd": None}, bravo],
-             {"implementer-alfa": f": it does not work in {self.primary}"}),
+             {"implementer-alfa": ": Herdr reports no usable working"
+              " directory for it"}),
             ("another kind", [{**alfa, "kind": "claude"}, bravo],
              {"implementer-alfa": ": it has the kind 'claude', not"
               " 'codex'"}),
@@ -813,20 +826,33 @@ class SessionResolutionTests(unittest.TestCase):
             (None, "Herdr agent listing has no agents array"),
             ({}, "Herdr agent listing has no agents array"),
             ([None], "Herdr agent listing has an invalid entry"),
-            ([{**agent, "name": 1}],
-             "Herdr agent listing has an invalid name"),
-            ([{**agent, "agent": ["codex"]}],
-             "Herdr agent listing has an invalid agent"),
-            ([{**agent, "pane_id": None}],
-             "Herdr agent pane_id must be a non-empty string"),
+            *(([{**agent, field: value}],
+               f"Herdr agent {field} must be a non-empty string")
+              for field, value in (
+                  ("name", 1), ("name", ""), ("name", "a\0b"),
+                  ("agent", ["codex"]), ("agent", ""), ("pane_id", None),
+                  ("pane_id", ""))),
+            *(([agent, {**agent, "name": "other", "pane_id": "w1:p2",
+                        "agent_status": status}],
+               "Herdr agent listing has an invalid agent_status")
+              for status in (["idle"], "resting", None)),
+            ([agent, {**agent, "name": "other"}],
+             "Herdr agent listing gives one pane_id twice"),
+            ([agent, {**agent, "pane_id": "w1:p2"}],
+             "Herdr agent listing gives one name twice"),
         ):
             with self.subTest(listing=listing):
                 self.sessions({"agent_list": listing})
                 self.assertTrue(str(self.refusal()).endswith(
                     f"sessions that could not be read: fixture ({says})"))
-        for listed in (agent, {**agent, "agent_status": ["idle"]}):
-            self.sessions({"agent_list": [listed]})
-            self.assertEqual(self.client().session().name, "fixture")
+        self.sessions({"agent_list": [agent], "agent_list_not_utf8": True})
+        self.assertTrue(str(self.refusal()).endswith(
+            "fixture (the output of herdr agent list is not valid UTF-8)"))
+        # What the schema lets an entry leave out.
+        self.sessions({"agent_list": [agent, *(
+            {"agent_status": "unknown", "pane_id": f"w2:p{number}"}
+            for number in (1, 2))]})
+        self.assertEqual(self.client().session().name, "fixture")
 
     def test_sessions_that_are_not_running_are_not_examined(self) -> None:
         self.sessions(

@@ -305,8 +305,15 @@ elif args == ["agent", "list"]:
         failure("unreachable", "fixture Herdr is unreachable")
     if "agent_list_failure" in settings:
         failure("list_failed", settings["agent_list_failure"])
-    response("agent_list", agents=settings.get(
-        "agent_list", [listed(a) for a in agents()]))
+    shown = settings.get("agent_list", [listed(a) for a in agents()])
+    if settings.get("agent_list_not_utf8"):
+        # A stray byte in the first name.
+        save()
+        sys.stdout.buffer.write(json.dumps({"id": "fixture", "result": {
+            "type": "agent_list", "agents": shown,
+        }}).encode().replace(b'"name": "', b'"name": "\xff', 1))
+        raise SystemExit(0)
+    response("agent_list", agents=shown)
 elif args[:2] == ["pane", "process-info"]:
     # ``shells`` maps a pane to the process ID of its shell, or to null,
     # which Herdr's schema allows.

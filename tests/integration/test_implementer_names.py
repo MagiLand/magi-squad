@@ -7,12 +7,14 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from magi_squad import owners
+from magi_squad import implementers, owners
+from magi_squad.herdr import HerdrClient, HerdrCommandError
 from magi_squad.initialization import (
-    GateError, NAME_WORDS, load_initialized_repository,
+    NAME_WORDS, load_initialized_repository,
 )
 
 from tests.integration.test_events import read_events
@@ -43,6 +45,33 @@ class CallerFixture(Fixture):
             self.f.herdr_settings(**values)
         else:
             self.f.herdr_session(session, **values)
+
+    def alias(self) -> str:
+        """Another spelling of the checkout: by case where that does not
+        count, and elsewhere through a link."""
+        shouted = self.f.repo.with_name(self.f.repo.name.upper())
+        if shouted.exists():
+            return str(shouted)
+        link = self.f.root / "link"
+        if not link.is_symlink():
+            link.symlink_to(self.f.repo)
+        return str(link)
+
+    def malformed(self) -> list[dict]:
+        """The settings of sessions whose listing holds an entry that could
+        hide the owner of an issue (REV-4 of PR #269)."""
+        shown = {"name": "planner", "agent": "codex", "cwd": str(self.f.root),
+                 "agent_status": "idle", "pane_id": "p1"}
+        return [
+            {"agent_list": [shown], "agent_list_not_utf8": True},
+            *({"agent_list": [shown, {**shown, **values}]} for values in (
+                {"name": "other"}, {"pane_id": "p2"},
+                *({"pane_id": "p2", "name": "other", **value} for value in (
+                    {"name": ""}, {"name": "a\0b"}, {"agent": ""},
+                    {"agent_status": "resting"},
+                    {"agent_status": ["idle"]})),
+            )),
+        ]
 
     def forget_sessions(self) -> None:
         model = self.f.herdr_model()
@@ -341,6 +370,79 @@ class LaunchTests(CallerFixture, unittest.TestCase):
         self.assertGreater(len(starts), 1)
         self.assertEqual({start[0] for start in starts}, {ALFA})
 
+    def tried(self, answer: object) -> list[str]:
+        """The names that the helper tries when Herdr gives ``answer``, a
+        function of the number of the try: an error code, or null."""
+        names = []
+
+        def start_agent(client: HerdrClient, name: str,
+                        *args: object, **options: object) -> None:
+            names.append(name)
+            code = answer(len(names))
+            if code is not None:
+                raise HerdrCommandError(code, code)
+
+        with patch.dict(os.environ, self.f.env, clear=True), \
+                patch.object(HerdrClient, "start_agent", start_agent):
+            repository = load_initialized_repository(self.f.repo)
+            client = HerdrClient(self.f.repo, repository=repository)
+            session = client.sessions()[0]
+            implementers.start_first_free(
+                repository, client, session, "own", ())
+        return names
+
+    def test_a_name_that_an_issue_gets_meanwhile(self) -> None:
+        """REV-10 of PR #269: the records are read again for each try."""
+        def first_try(number: int, code: str, issue: int, to: str) -> object:
+            if number == 1:
+                self.start(issue, "--to", to)
+                return code
+            return None
+
+        third = f"{PREFIX}-charlie"
+        for issue, code, to, names in (
+            (1, "agent_name_taken", BRAVO, [ALFA, third]),
+            # BRAVO owns issue 1 now, so ALFA is followed by the third name.
+            (2, "agent_pane_busy", ALFA, [ALFA, third]),
+        ):
+            with self.subTest(code):
+                self.assertEqual(self.tried(
+                    lambda number: first_try(number, code, issue, to)), names)
+
+    def test_the_time_for_a_busy_pane_begins_with_the_first_try(self) -> None:
+        """REV-5 of PR #269: a slow listing does not use it up."""
+        clock = [0.0]
+        agents_of = implementers.agents_of
+
+        def slow(*args: object) -> object:
+            clock[0] += 6
+            return agents_of(*args)
+
+        def sleep(seconds: float) -> None:
+            clock[0] += max(seconds, 0.01)
+
+        with patch.object(implementers, "agents_of", slow), patch.object(
+                implementers, "time", SimpleNamespace(
+                    monotonic=lambda: clock[0], sleep=sleep)):
+            self.assertEqual(self.tried(
+                lambda number: "agent_pane_busy" if number < 4 else None),
+                [ALFA] * 4)
+            clock[0] = 0
+            with self.assertRaises(HerdrCommandError):
+                self.tried(lambda number: "agent_pane_busy")
+        self.assertAlmostEqual(clock[0], 11, delta=0.2)
+
+    def test_the_helper_finds_what_the_command_found(self) -> None:
+        """REV-8 of PR #269: a relative PATH, below the primary checkout."""
+        below = self.f.repo / "below"
+        below.mkdir()
+        self.f.env["PATH"] = os.pathsep.join(
+            os.path.relpath(entry, below)
+            for entry in self.f.env["PATH"].split(os.pathsep) if entry)
+        output, error = self.launch(cwd=below)
+        self.assertTrue(output.startswith("The Implementer starts"))
+        self.assertEqual((error, self.started()), ("", [ALFA]))
+
     def test_the_help_says_what_the_exit_code_covers(self) -> None:
         output = " ".join(self.launch("--help")[0].split())
         self.assertIn("[--kind KIND] [--json] [-- AGENT_ARGUMENT ...]",
@@ -430,6 +532,9 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
             ("another repository", self.agent(ALFA, cwd=str(f.root)),
              f"{where}, {ALFA!r}, is not an Implementer that runs: it does"
              f" not work in {f.repo}{launch}"),
+            ("no directory", self.agent(ALFA, cwd=str(f.repo / "absent")),
+             f"{where}, {ALFA!r}, is not an Implementer that runs: Herdr"
+             f" reports no usable working directory for it{launch}"),
         ):
             with self.subTest(name):
                 f.herdr_settings(implementers=[{**agent, "pane": "own"}],
@@ -463,6 +568,7 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
         entries[2]["pr"] = 1
         bravo, prefix = entries[0], entries[2]
         elsewhere = str(f.root)
+        (f.root / "file").touch()
         for name, others, left in (
             ("both gone", (), [bravo, prefix]),
             ("one runs", (self.agent(BRAVO),), [prefix]),
@@ -472,6 +578,11 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
             ("another repository", (self.agent(BRAVO, cwd=elsewhere),),
              [bravo, prefix]),
             ("no directory", (self.agent(BRAVO, cwd=None),), None),
+            ("a missing directory", (
+                self.agent(BRAVO, cwd=str(f.root / "absent")),), None),
+            ("a file", (self.agent(BRAVO, cwd=str(f.root / "file")),), None),
+            ("another spelling", (self.agent(BRAVO, cwd=self.alias()),),
+             [prefix]),
             # That of an agent without an owner's name does not matter.
             ("no directory of a stranger", (
                 self.agent("planner", cwd=None), self.agent(None, cwd=None)),
@@ -490,10 +601,26 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
         # In any running session.
         f.herdr_session("other", implementers=[self.agent(BRAVO)])
         self.assertEqual(self.name()["left_unfinished"], [prefix])
-        f.herdr_session("other", unreachable=True)
-        self.assertEqual(self.name(), {
-            "implementer": ALFA, "session": "fixture", "pane": "own",
-            "left_unfinished": None})
+        # An owner that comes after the listing has not gone.
+        self.forget_sessions()
+        caller = HerdrClient.caller
+
+        def found_then_taken(client: HerdrClient) -> tuple:
+            found = caller(client)
+            self.reassign(1, f"{PREFIX}-charlie")
+            return found
+
+        with patch.object(HerdrClient, "caller", found_then_taken):
+            self.assertEqual(self.here("implementer", "name")[
+                "left_unfinished"], [bravo, prefix])
+        self.reassign(1, BRAVO)
+        self.called_by(ALFA)
+        for settings in (*self.malformed(), {"unreachable": True}):
+            with self.subTest(settings=settings):
+                f.herdr_session("other", **settings)
+                self.assertEqual(self.name(), {
+                    "implementer": ALFA, "session": "fixture", "pane": "own",
+                    "left_unfinished": None})
         self.assertEqual(self.plain(), (
             f"{ALFA}\nUnfinished issues whose owner is gone are not known,"
             " because a Herdr session or an agent's working directory could"
@@ -612,6 +739,7 @@ class TakeoverTests(CallerFixture, unittest.TestCase):
                 ("blocked", {"status": "blocked"}, "blocked"),
                 ("starting", {"kind": None}, "starting"),
                 ("another kind", {"kind": "claude"}, "working"),
+                ("another spelling", {"cwd": self.alias()}, "working"),
             ):
                 agent = self.agent(owner, **values)
                 says = (f"issue #{issue} belongs to {owner!r}, which is not"
@@ -636,7 +764,11 @@ class TakeoverTests(CallerFixture, unittest.TestCase):
         self.start(1, "--to", BRAVO)
         cannot = (f"cannot tell whether {BRAVO!r}, the owner of issue #1, is"
                   " gone; could not be read: ")
-        for cwd in (None, "relative", ""):
+        (self.f.root / "file").touch()
+        for cwd in (None, "relative", "", str(self.f.root / "file"),
+                    str(self.f.repo / "README.md"),
+                    str(self.f.root / "absent"),
+                    str(self.f.repo / "absent")):
             with self.subTest(cwd=cwd):
                 self.called_by(ALFA, self.agent(BRAVO, cwd=cwd))
                 self.refused(1, 1, cannot + "the working directory of its"
@@ -644,52 +776,70 @@ class TakeoverTests(CallerFixture, unittest.TestCase):
         self.called_by(ALFA)
         self.f.herdr_session("other", unreachable=True)
         self.refused(1, 1, f"{cannot}session other ({UNREACHABLE})")
+        for settings in self.malformed():
+            with self.subTest(settings=settings):
+                self.f.herdr_session("other", **settings)
+                self.refused(1, 1, f"{cannot}session other (")
         # A record that is not valid is no missing one.
         self.forget_sessions()
         self.edit(1, "branch")
         self.refused(1, 3, "record is not valid", str(self.record(1)))
 
     def test_of_two_takeovers_one_succeeds(self) -> None:
-        """The second runs completely between the check and the write of the
-        first, in either order of the two agents."""
+        """The second runs completely within the first, in either order of
+        the two agents: once the first has listed the agents, among which
+        the second is not yet (REV-1 of PR #269), or between the check and
+        the write."""
         charlie = f"{PREFIX}-charlie"
         self.start(1, "--to", BRAVO)
         self.unrecorded(2)
         original = self.read(1)
-        refuse = owners.refuse_present_owner
-        for issue, owner in ((1, BRAVO), (2, PREFIX)):
-            for first, second in ((ALFA, charlie), (charlie, ALFA)):
-                won = []
+        won = []
 
-                def overtaken(*args: object) -> None:
-                    refuse(*args)
-                    self.called_by(second)
-                    won.append(self.reassign(issue))
+        def overtaken(function: object) -> object:
+            def then_overtaken(*args: object) -> object:
+                result = function(*args)
+                self.called_by(second)
+                won.append(self.reassign(issue))
+                return result
+            return then_overtaken
 
-                with self.subTest(issue=issue, first=first):
-                    self.called_by(first)
-                    # This process makes the first takeover itself, so the
-                    # shell of its pane is one of its own parents.
-                    self.f.herdr_settings(shells={"own": os.getppid()})
+        for place, name in (
+            (HerdrClient, "caller"), (owners, "refuse_present_owner"),
+        ):
+            for issue, owner, first, second in (
+                (1, BRAVO, ALFA, charlie), (1, BRAVO, charlie, ALFA),
+                (2, PREFIX, ALFA, charlie), (2, PREFIX, charlie, ALFA),
+            ):
+                with self.subTest(after=name, issue=issue, first=first):
                     if issue == 1:
                         self.record(1).write_text(json.dumps(original))
                     else:
                         self.record(2).unlink(missing_ok=True)
-                    with patch.dict(os.environ, self.f.env, clear=True), \
-                            patch.object(owners, "refuse_present_owner",
-                                         overtaken), \
-                            self.assertRaises(GateError) as raised:
-                        owners.reassign_issue(
-                            load_initialized_repository(self.f.repo),
-                            issue, None)
+                    self.called_by(first)
+                    won.clear()
+                    with patch.object(
+                            place, name, overtaken(getattr(place, name))):
+                        error = self.here(
+                            "issue", "reassign", "--as", "implementer",
+                            "--issue", str(issue), expected=4)["error"]
                     self.assertEqual(
-                        str(raised.exception),
-                        f"the ownership record of issue #{issue} changed"
-                        " while this command checked its owner"
+                        error,
+                        f"error: the ownership record of issue #{issue}"
+                        " changed while this command checked its owner"
                         f" {owner!r}: the owner is {second!r} now; nothing"
                         " was changed")
                     self.assertEqual(len(won), 1)
                     self.assertEqual(self.read(issue)["implementer"], second)
+
+    def test_an_issue_that_cannot_be_taken_over(self) -> None:
+        """The caller is found first, and then what is wrong with the
+        issue."""
+        says = f"no worktree is registered at {self.root / 'issue-3'}"
+        self.called_by(None)
+        self.refused(3, 1, "has no name")
+        self.called_by(ALFA)
+        self.refused(3, 1, says)
 
     def test_a_name_that_the_developer_gives(self) -> None:
         """``--to`` asks neither who calls nor whether the owner runs."""
@@ -708,6 +858,38 @@ class TakeoverTests(CallerFixture, unittest.TestCase):
                         command(issue, *arguments, expected=1)["error"])
                     self.assertEqual(self.everything(), before)
         self.assertEqual(len(self.herdr_calls()), herdr)
+
+
+class ConfigurationTests(CallerFixture, unittest.TestCase):
+    def test_the_prefix(self) -> None:
+        """#254 part 1, through a command that reads the configuration."""
+        path = self.f.repo / ".agent-squad/config.json"
+        original = json.loads(path.read_text())
+        removed = ("error: implementer.agent_names was removed: delete it;"
+                   " the optional implementer.agent_name holds the prefix of"
+                   " the Implementers' names")
+        for fields, name, says in (
+            ({}, ALFA, None),
+            ({"agent_name": "x" * 23}, "x" * 23 + "-zulu", None),
+            ({"agent_name": "x" * 24}, None,
+             f"agent_name has 24 characters: '{'x' * 24}'; it may have at"
+             " most 23"),
+            ({"agent_names": [ALFA, BRAVO]}, None, removed),
+            ({"agent_names": [ALFA], "agent_name": PREFIX}, None, removed),
+        ):
+            with self.subTest(fields=fields):
+                config = json.loads(json.dumps(original))
+                del config["implementer"]["agent_name"]
+                config["implementer"].update(fields)
+                path.write_text(json.dumps(config))
+                self.called_by(name or ALFA)
+                result = self.f.cli(
+                    "implementer", "name", expected=int(name is None),
+                    cwd=self.f.repo)
+                if says is None:
+                    self.assertEqual(result["implementer"], name)
+                else:
+                    self.assertIn(says, result["error"])
 
 
 class DiscoveryTests(Fixture, unittest.TestCase):
