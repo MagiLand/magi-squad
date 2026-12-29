@@ -124,6 +124,15 @@ def response(kind, **values):
     output({"id": "fixture", "result": {"type": kind, **values}})
 
 
+def not_utf8(kind, before, **values):
+    """A response with a stray byte after the first ``before``."""
+    save()
+    text = json.dumps({"id": "fixture", "result": {"type": kind, **values}})
+    sys.stdout.buffer.write(
+        text.encode().replace(before, before + b"\xff", 1))
+    raise SystemExit(0)
+
+
 def failure(code, message):
     save()
     print(
@@ -286,15 +295,15 @@ elif "--help" in args:
 elif args == ["api", "snapshot"]:
     if settings.get("unreachable") or settings.get("snapshot_failure"):
         failure("unreachable", "fixture Herdr is unreachable")
-    response(
-        "session_snapshot",
-        snapshot={
-            "protocol": int(os.environ.get("FAKE_HERDR_PROTOCOL", "20")),
-            "version": "fixture",
-            "layouts": [],
-            **{k: model[k] for k in ("workspaces", "tabs", "panes", "agents")},
-        },
-    )
+    shown = {
+        "protocol": int(os.environ.get("FAKE_HERDR_PROTOCOL", "20")),
+        "version": "fixture",
+        "layouts": [],
+        **{k: model[k] for k in ("workspaces", "tabs", "panes", "agents")},
+    }
+    if settings.get("snapshot_not_utf8"):
+        not_utf8("session_snapshot", b'"label": "', snapshot=shown)
+    response("session_snapshot", snapshot=shown)
 elif args == ["integration", "status"]:
     print("codex: " + os.environ.get("FAKE_HERDR_INTEGRATION", "current"))
     print("claude: " + os.environ.get(
@@ -318,12 +327,7 @@ elif args == ["agent", "list"]:
         failure("list_failed", settings["agent_list_failure"])
     shown = settings.get("agent_list", [listed(a) for a in agents()])
     if settings.get("agent_list_not_utf8"):
-        # A stray byte in the first name.
-        save()
-        sys.stdout.buffer.write(json.dumps({"id": "fixture", "result": {
-            "type": "agent_list", "agents": shown,
-        }}).encode().replace(b'"name": "', b'"name": "\xff', 1))
-        raise SystemExit(0)
+        not_utf8("agent_list", b'"name": "', agents=shown)
     response("agent_list", agents=shown)
 elif args[:2] == ["pane", "process-info"]:
     # ``shells`` maps a pane to the process ID of its shell, or to null,

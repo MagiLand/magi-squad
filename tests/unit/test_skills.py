@@ -483,6 +483,20 @@ def launch_link(destination: str) -> str:
     return ", [#254](https://github.com/MagiLand/magi-squad/issues/254)"
 
 
+# #263: the rows of the specification's section 2.1 that end with its link.
+IN_USE_ROWS = (
+    "§3.3", "§6.8", "§7.10", "§8.2", "§8.3", "§8.9", "§10.1", "§10.2", "§14",
+    "§15", "§16.2", "§20",
+)
+
+
+def in_use_link(destination: str) -> str:
+    """What #263 added at the end of a row, before its closing bar."""
+    if destination not in IN_USE_ROWS:
+        return ""
+    return ", [#263](https://github.com/MagiLand/magi-squad/issues/263)"
+
+
 # #205: paragraphs 2 to 6 of the severity block, word for word.
 SEVERITY_WEIGH = (
     "A finding is blocking when it would be wrong to merge the reviewed "
@@ -833,7 +847,8 @@ class CiResultSkillTests(unittest.TestCase):
                     + owner_link(destination)
                     + extension_link(destination)
                     + lasting_link(destination)
-                    + launch_link(destination) + " |"))
+                    + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         spec = flat(spec_raw)
         history = section(spec, "## 20. Decision History", "# Appendix A")
         entry = section(
@@ -2673,7 +2688,7 @@ class FollowUpTitleSkillTests(unittest.TestCase):
                 ("§20", "[#197], [#205], [#200], [#202], [#207], [#203],"
                  " [#198], [#214], [#211], [#216], [#228], [#195],"
                  " [#225], [#235], [#236], [#234], [#245], [#128],"
-                 " [#241], [#257], [#254] |")):
+                 " [#241], [#257], [#254], [#263] |")):
             with self.subTest(destination=destination):
                 self.assertTrue(row(destination).endswith(tail))
         history = section(self.spec, "## 20. Decision History",
@@ -3172,8 +3187,10 @@ class OtherHeadsSkillTests(unittest.TestCase):
                 "`reviewer close` before a launch at a head that already has "
                 "a Reviewer (§8.9).",
                 "The tool never runs `git clean`, never removes a worktree "
-                "it did not create, and never closes a Herdr workspace that "
-                "holds anything besides the Reviewer it started.",)),
+                "it did not create, one inside a checkout that it would "
+                "remove included (§8.9, #263), and never closes a Herdr "
+                "workspace that holds anything besides the Reviewer it "
+                "started.",)),
             ("### 16.2 Integration tests", "### 16.3", (
                 "recorded in `tests/fixtures/path_check_base_runs.json`, "
                 "except for the two keys `closed` and `retained` that #216 "
@@ -3275,7 +3292,8 @@ class OtherHeadsSkillTests(unittest.TestCase):
                     + owner_link(destination)
                     + extension_link(destination)
                     + lasting_link(destination)
-                    + launch_link(destination) + " |"))
+                    + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         # No other row names this change.
         self.assertEqual(sum(
             "issues/216)" in line for line in self.spec_raw.splitlines()
@@ -3842,7 +3860,8 @@ class ReaderSkillTests(unittest.TestCase):
                     + owner_link(destination)
                     + extension_link(destination)
                     + lasting_link(destination)
-                    + launch_link(destination) + " |"))
+                    + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         self.assertEqual(sum(
             "issues/195)" in line for line in self.spec_raw.splitlines()
             if line.startswith("| [§")), 7)
@@ -4167,7 +4186,8 @@ class EvidenceAndDecidedSkillTests(unittest.TestCase):
                     + owner_link(destination)
                     + extension_link(destination)
                     + lasting_link(destination)
-                    + launch_link(destination) + " |"))
+                    + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         self.assertEqual(raw.count(
             "\n**Dispositions `evidence` and `decided` in v1.0.0.** "), 1)
 
@@ -4568,7 +4588,8 @@ class EarlyStartSkillTests(unittest.TestCase):
                     + owner_link(destination)
                     + extension_link(destination)
                     + lasting_link(destination)
-                    + launch_link(destination) + " |"))
+                    + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         # No other row names this change.
         self.assertEqual(sum(
             "issues/235)" in line for line in self.spec_raw.splitlines()
@@ -4965,7 +4986,8 @@ class LocalCISkillTests(unittest.TestCase):
                     + owner_link(destination)
                     + extension_link(destination)
                     + lasting_link(destination)
-                    + launch_link(destination) + " |"))
+                    + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**A local CI run may stand in for waiting checks in v1.0.0.**",
@@ -5297,7 +5319,8 @@ class CriterionReachSkillTests(unittest.TestCase):
                     + owner_link(destination)
                     + extension_link(destination)
                     + lasting_link(destination)
-                    + launch_link(destination) + " |"))
+                    + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**A criterion states its reach, and a second `NOT FIXED` asks "
@@ -5339,7 +5362,8 @@ class RenameTests(unittest.TestCase):
                 rename_link("§20") + owner_link(destination)
                 + extension_link(destination)
                 + lasting_link(destination)
-                + launch_link(destination) + " |"))
+                + launch_link(destination)
+                + in_use_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**The project is renamed to Magi Squad in v1.0.0.**", "\0")
@@ -5564,7 +5588,8 @@ class OwnerSkillTests(unittest.TestCase):
                 owner_link("§20").removeprefix(", ")
                 + extension_link(destination)
                 + lasting_link(destination)
-                + launch_link(destination) + " |"))
+                + launch_link(destination)
+                + in_use_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**Several named Implementers in one repository in v1.0.0.**",
@@ -6242,8 +6267,10 @@ class LaunchSkillTests(unittest.TestCase):
             LAUNCH_ROWS)
         for row in rows:
             with self.subTest(row=row[:20]):
+                destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
                 self.assertTrue(row.endswith(
-                    launch_link("§20").removeprefix(", ") + " |"))
+                    launch_link("§20").removeprefix(", ")
+                    + in_use_link(destination) + " |"))
         self.assert_each((
             "The Developer made the decisions on 2026-12-25 and 2026-12-28.",
             "A name that shows the issue, and a pool that can be configured, "
@@ -6507,7 +6534,8 @@ class CheckpointSkillTests(unittest.TestCase):
                 self.assertTrue(row.endswith(
                     (" | " + link.removeprefix(", ") if alone else link)
                     + lasting_link(destination)
-                    + launch_link(destination) + " |"))
+                    + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**The review budget is extended once without asking in "
@@ -6980,7 +7008,8 @@ class LastingEffectSkillTests(unittest.TestCase):
             with self.subTest(row=row[:20]):
                 destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
                 self.assertTrue(row.endswith(
-                    link + launch_link(destination) + " |"))
+                    link + launch_link(destination)
+                    + in_use_link(destination) + " |"))
         self.assert_each((
             "The Developer made eight decisions, the first on 2026-12-26 and "
             "the others on 2026-12-27.",
@@ -7004,6 +7033,173 @@ class LastingEffectSkillTests(unittest.TestCase):
             "check",
             section(self.spec, "### 16.1 Unit tests",
                     "### 16.2 Integration tests"))
+
+
+class CheckoutInUseTests(unittest.TestCase):
+    """#263: what the documents say about a checkout that is still in use
+    and about a worktree inside another one."""
+
+    def setUp(self) -> None:
+        self.spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
+        self.spec = flat(self.spec_raw)
+
+    def test_the_specification_states_the_rules(self) -> None:
+        for start, end, parts in (
+            ("### 3.3 ", "### 3.4 ", (
+                "One more exception: before the tool removes a Reviewer's "
+                "checkout, or launches in it again, while that session does "
+                "not hold the workspace that the checkout's record names, it "
+                "reads the inventories of the other running sessions "
+                "(#263);",
+            )),
+            ("### 6.8 ", "## 7. ", (
+                "only when that worktree is not possibly in use in another "
+                "Herdr session (§8.2). When it is, the launch refuses with "
+                "exit 1, before it looks at the two conditions that follow "
+                "(#263).",
+                "`reviewer close` followed by `reviewer launch` recovers "
+                "(§14), but only while no other session has the worktree in "
+                "use,",
+            )),
+            ("### 7.10 ", "## 8. ", (
+                "While another registered worktree lies inside the "
+                "implementation worktree, as §8.9 defines, the step "
+                "`implementation worktree` removes nothing and fails with "
+                "the paths of both, no later step runs, and the command "
+                "exits 3 (#263); 5. after step 4,",
+                "does not list the recorded workspace, and only when the "
+                "checkout is not possibly in use in another running Herdr "
+                "session (§8.2, #263), and reports that workspace as already "
+                "closed.",
+            )),
+            ("### 8.2 ", "### 8.3 ", (
+                "and the inventories of the other running sessions, as “The "
+                "other running sessions” below says (#263);",
+                "and change nothing in any session,",
+                "The session is not stored in the ownership record.",
+                "The tool lists the sessions once more, by the rules of step "
+                "1 above, and reads the inventory of every other running "
+                "session with `api snapshot`. A session that does not run "
+                "does not count. The checkout is *possibly in use* when one "
+                "of these sessions - lists the recorded workspace ID with "
+                "the label of that Reviewer's workspace; - reports a "
+                "directory that is the checkout or lies below it, or that "
+                "cannot be placed,",
+                "and also when the sessions cannot be listed this second "
+                "time.",
+            )),
+            ("### 8.3 ", "### 8.4 ", (
+                "3. refuses with exit 1 when an owned review worktree at the "
+                "head exists, its record names a workspace, and either that "
+                "worktree is possibly in use in another Herdr session (§8.2) "
+                "or the inventory of the Implementers' session cannot be "
+                "read;",
+                "a review worktree for the current head that is possibly in "
+                "use in another Herdr session (exit 1, #263),",
+                "while the Reviewer may work in another session, step 3 "
+                "refuses the launch (#263).",
+            )),
+            ("### 8.9 ", "### 8.10 ", (
+                "Before anything is closed or removed, it refuses with exit "
+                "3 while another worktree lies inside the checkout, as “A "
+                "worktree inside” below says (#263); 2. verifies",
+                "When the session uses the recorded ID for a workspace with "
+                "another label, the message also gives the session, the ID, "
+                "and the label found (#263).",
+                "while the checkout is possibly in use in one of them, it "
+                "closes and removes nothing in any session and exits 3,",
+                "A registration whose folder is gone does not count, because "
+                "nothing can be lost; the folder is gone only when the "
+                "operating system reports its path as absent, and any other "
+                "error counts as inside.",
+                "One removal is left out: `doctor` removes, without "
+                "`--force`, the empty worktree that it has just made to test "
+                "`worktree_root`.",
+                "so forced removal of a squad-created worktree is "
+                "acceptable, except of one that holds another worktree.",
+            )),
+            ("### 10.1 ", "### 10.2 ", (
+                "a worktree that holds another one (§8.9, #263), a review "
+                "checkout that may be in use in another Herdr session (§8.2, "
+                "#263),",
+            )),
+            ("### 10.2 ", "### 10.3 ", (
+                "the path is not a squad worktree; another worktree lies "
+                "inside it (exit 3, §8.9, #263) |",
+                "an existing review worktree at the head that may be in use "
+                "in another Herdr session (exit 1, §8.3 step 3, #263);",
+                "another worktree inside the checkout (exit 3, §8.9, #263); "
+                "a checkout that may be in use in another Herdr session "
+                "(exit 3, §8.2, #263) |",
+            )),
+            ("## 14. ", "## 15. ", (
+                "| Reviewer whose workspace may be open in another Herdr "
+                "session (#263) |",
+                "A person waits for the Reviewer's result, closes its "
+                "workspace in that session, or stops the session.",
+                "| Worktree that holds another one (#263) |",
+                "A person removes or moves the inner worktree, also a clean "
+                "one.",
+            )),
+            ("## 15. ", "## 16. ", (
+                "A checkout that holds another worktree is the exception: it "
+                "stays (§8.9, #263).",
+            )),
+            ("### 16.2 ", "### 16.3 ", (
+                "- a checkout that is still in use (#263), through the CLI",
+            )),
+        ):
+            part = section(self.spec, start, end)
+            for rule in parts:
+                with self.subTest(start=start, rule=rule[:60]):
+                    self.assertIn(rule, part)
+
+    def test_both_older_rows_point_to_the_new_one(self) -> None:
+        rows = section(self.spec, "## 14. ", "## 15. ")
+        for start in ("| Retained review worktree refused as not clean |",
+                      "| Reviewer dies or stalls before posting |"):
+            with self.subTest(start=start):
+                self.assertIn(
+                    "both commands refuse, and the row “Reviewer whose "
+                    "workspace may be open in another Herdr session” applies "
+                    "(#263) |", section(rows, start, " | | ") + " |")
+
+    def test_the_provenance_map_and_the_history_record_it(self) -> None:
+        rows = [line for line in self.spec_raw.splitlines()
+                if line.startswith("| [§") and "issues/263)" in line]
+        self.assertEqual(
+            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
+            IN_USE_ROWS)
+        for row in rows:
+            self.assertTrue(row.endswith(in_use_link("§20") + " |"))
+        entry = section(
+            section(self.spec, "## 20. Decision History", "# Appendix A"),
+            "**A checkout that is still in use stays in v1.0.0.**", "\0")
+        for part in (
+            "On 2026-12-28 the Developer made four decisions.",
+            "A check for review checkouts only was not chosen.",
+            "Storing the session in the ownership record was not chosen,",
+            "closing the Reviewer in the other session was not chosen,",
+            "Leaving the launch as it was would have started a second "
+            "Reviewer in the same checkout and replaced the record of the "
+            "first one, and was not chosen.",
+            "`review-worktree remove` still asks no Herdr session.",
+        ):
+            with self.subTest(part=part):
+                self.assertIn(part, entry)
+
+    def test_the_readme_states_it(self) -> None:
+        text = flat((PROJECT_ROOT / "README.md").read_text())
+        for part in (
+            "When the workspace is not there, it also reads the other "
+            "running sessions, and changes nothing in them. While one of "
+            "them may still use the checkout, or cannot be read, the "
+            "checkout stays, and the message names that session.",
+            "A worktree that holds another Git worktree of the repository "
+            "stays too, also when the inner one is clean.",
+        ):
+            with self.subTest(part=part[:40]):
+                self.assertIn(part, text)
 
 
 if __name__ == "__main__":

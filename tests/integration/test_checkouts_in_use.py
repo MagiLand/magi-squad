@@ -236,20 +236,18 @@ class WorktreeInsideTests(CheckoutTestCase):
             outer, inner)
 
     def test_only_an_absent_folder_counts_as_gone(self) -> None:
-        # The parent of each worktree is replaced by a file, so that the
+        # A file takes the place of the folder above each worktree, so the
         # system reports another error than an absent path.
         outer = Path(self.review_worktree("create")["path"])
-        inner = self.inner(outer / "folder/inner")
-        elsewhere = self.inner(self.f.root / "elsewhere/inner")
-        for path in (inner, elsewhere):
-            shutil.rmtree(path.parent)
-            path.parent.write_text("a file", encoding="utf-8")
-        self.assert_holds(
-            self.review_worktree("remove", expected=3)["error"],
-            outer, inner)
-        (outer / "folder").unlink()
-        # One that is certainly not inside keeps nothing.
-        self.assertTrue(self.listed(elsewhere))
+        for inner in (self.inner(outer / "folder/inner"),
+                      self.inner(self.f.root / "elsewhere/inner")):
+            with self.subTest(inner=inner):
+                shutil.rmtree(inner.parent)
+                inner.parent.write_text("a file", encoding="utf-8")
+                self.assert_holds(
+                    self.review_worktree("remove", expected=3)["error"],
+                    outer, inner)
+                inner.parent.unlink()
         self.review_worktree("remove")
 
     def test_what_does_not_count(self) -> None:
@@ -368,6 +366,11 @@ class OtherSessionTests(CheckoutTestCase):
         def only_the_workspace(here: dict, _: dict) -> None:
             elsewhere(here)
 
+        def not_utf8(here: dict, _: dict) -> None:
+            elsewhere(here)
+            here["workspaces"][0]["label"] = "mine"
+            here["settings"]["snapshot_not_utf8"] = True
+
         def unreadable(here: dict, _: dict) -> None:
             here["settings"]["unreachable"] = True
 
@@ -394,6 +397,8 @@ class OtherSessionTests(CheckoutTestCase):
             ("only a pane", only_a_pane,
              "an unowned Herdr pane still uses this worktree"),
             ("cannot be read", unreadable, "fixture Herdr is unreachable"),
+            ("not UTF-8", not_utf8,
+             "the output of herdr api snapshot is not valid UTF-8"),
             ("no workspaces", without("workspaces"),
              "Herdr snapshot has no valid workspaces array"),
             ("no panes", without("panes"),
@@ -507,7 +512,15 @@ class OtherSessionTests(CheckoutTestCase):
     def test_a_launch_goes_on_when_the_other_workspace_is_closed(
         self,
     ) -> None:
-        def closed(here: dict, _: dict) -> None:
+        def closed(here: dict, other: dict) -> None:
+            # A pane of the Implementers' own session is in the checkout. A
+            # launch goes on with that, as it did before.
+            other.update(
+                workspaces=[{**here["workspaces"][0], "worktree": None,
+                             "workspace_id": "w9", "label": "mine"}],
+                tabs=[{"workspace_id": "w9", "tab_id": "w9:t1"}],
+                panes=[{**here["panes"][0], "workspace_id": "w9",
+                        "pane_id": "w9:p1", "agent": None}])
             here.update(workspaces=[], tabs=[], panes=[], agents=[])
 
         self.edit(closed)

@@ -584,31 +584,37 @@ def contains(directory: Path, path: Path) -> bool:
     return False
 
 
-def refuse_inner_worktrees(primary: Path, directory: Path) -> None:
-    """Refuse to remove a worktree that holds another registered one (#263).
+def lies_inside(worktree: Path, directory: Path) -> bool:
+    """Whether a registered worktree may exist below ``directory``.
 
-    Git removes the inner one without a word, a locked one with unsaved
-    files included. A registration counts unless the operating system
-    reports its folder as absent: then nothing can be lost. A folder that
-    cannot be compared counts as inside.
+    One whose folder the operating system reports as absent does not, since
+    nothing can be lost with it. After any other error, and when the folders
+    cannot be compared, the answer is yes.
     """
-    inside = []
-    for worktree in list_worktrees(primary):
-        try:
-            os.lstat(worktree.root)
-        except FileNotFoundError:
-            continue
-        except OSError:
-            # Something may be there; the comparison below decides.
-            pass
-        try:
-            if not contains(directory, worktree.root) or os.path.samefile(
-                worktree.root, directory
-            ):
-                continue
-        except OSError:
-            pass
-        inside.append(str(worktree.root))
+    try:
+        os.lstat(worktree)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        return contains(directory, worktree) and not os.path.samefile(
+            worktree, directory
+        )
+    except OSError:
+        return True
+
+
+def refuse_inner_worktrees(primary: Path, directory: Path) -> None:
+    """Refuse to remove a worktree that holds another registered one.
+
+    Git and Herdr remove the inner one with it and do not say so, a locked
+    one with unsaved files included (#263).
+    """
+    inside = [
+        str(w.root) for w in list_worktrees(primary)
+        if lies_inside(w.root, directory)
+    ]
     if inside:
         raise RetainedError(
             f"{directory} holds another worktree and is not removed:"
