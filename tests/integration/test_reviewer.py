@@ -5,6 +5,7 @@ from itertools import product
 from pathlib import Path
 import unittest
 
+from tests._support import longest_directory
 from tests.forge_support import ForgeFixture, finding
 
 
@@ -128,7 +129,7 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(model[key], [], key)
         self.assertEqual(
             {tuple(c[:2]) for c in model["calls"]},
-            {("session", "list"), ("agent", "get")},
+            {("session", "list"), ("agent", "list")},
         )
 
     def mutations(self, calls: list) -> list:
@@ -174,26 +175,30 @@ class ReviewerTests(unittest.TestCase):
     ) -> None:
         f = self.f
         wanted = (
-            "Implementer 'implementer' \\(kind 'codex'\\) working in "
-            + str(f.repo)
+            "Implementer 'implementer' or 'implementer-<word>'"
+            " \\(kind 'codex'\\) working in " + str(f.repo)
         )
         scratch = f.repo / ".agent-squad/review-scratch/pr1"
         before = f.git("worktree", "list", "--porcelain")
         f.herdr_session("stopped", running=False, implementer={})
         f.herdr_session("twin", implementer={})
+        several = (
+            f"several running Herdr sessions hold {wanted}:"
+            " fixture, twin; sessions examined: fixture, twin$"
+        )
+        deep = f.repo / "deep"
+        deep.mkdir()
         for settings, message in (
             (
                 {"twin": False},
                 f"no running Herdr session holds {wanted};"
                 " sessions examined: fixture, twin$",
             ),
-            (
-                {"twin": {}},
-                f"several running Herdr sessions hold {wanted}:"
-                " fixture, twin; sessions examined: fixture, twin$",
-            ),
+            ({"twin": {}}, several),
+            # REV-15 of PR #269: usable, though nothing longer is.
+            ({"twin": {"cwd": longest_directory(self, deep, 200)}}, several),
         ):
-            with self.subTest(settings=settings):
+            with self.subTest(settings=str(settings)[:40]):
                 model = f.herdr_model()
                 model["settings"]["implementer"] = settings["twin"]
                 model["sessions"]["twin"]["settings"]["implementer"] = (

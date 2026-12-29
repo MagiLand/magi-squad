@@ -31,9 +31,12 @@ from .forge import Forge
 from .herdr import (
     AGENT_STATES,
     REVIEW_DELIVERY,
+    SHELL_READY_TIMEOUT_SECONDS,
     HerdrClient,
     HerdrCommandError,
     HerdrError,
+    directory_in_checkout,
+    placed_directory,
     request_line,
     result_message,
     reviewer_name,
@@ -51,7 +54,6 @@ from .initialization import (
 )
 
 OWNER_FILE = "agent-squad-owner.json"
-SHELL_READY_TIMEOUT_SECONDS = 5.0
 # The modes of a file or a symbolic link in a tree: what a base copy can be.
 FILE_MODES = ("100644", "100755", "120000")
 
@@ -699,83 +701,6 @@ def verify_workspace(
     return workspace
 
 
-def placed_directory(path: str) -> tuple[os.stat_result, str, tuple[str, ...]]:
-    """Where a directory is, as the operating system reads its spelling.
-
-    Returns the identity of the deepest directory on ``path`` that exists,
-    the spelling that names it, and the names below it that do not exist.
-    Every question is put to the operating system on the spelling as
-    reported; no path is resolved or normalized here, because a reading
-    worked out in this process can skip what the system would refuse and
-    end somewhere else.
-
-    Only a final name is ever set aside, and only when the system reports
-    that name itself as absent: the directory that would hold it is then
-    the spelling without it. Everything else raises: any other error, a
-    path that exists and is not a directory, a symbolic link that leads to
-    a missing path, and ``.`` or ``..`` below a missing name (#175).
-    """
-    spelling = path
-    absent: list[str] = []
-    while True:
-        try:
-            status = os.stat(spelling)
-        except FileNotFoundError:
-            pass
-        else:
-            if not stat.S_ISDIR(status.st_mode):
-                raise ValueError(f"{spelling} is not a directory")
-            return status, spelling, tuple(reversed(absent))
-        # A trailing separator would make the system follow a final link.
-        entry = spelling.rstrip("/")
-        above, name = os.path.split(entry)
-        if name in ("", ".", ".."):
-            raise ValueError(f"{spelling} is below a path that is missing")
-        try:
-            os.lstat(entry)
-        except FileNotFoundError:
-            absent.append(name)
-            spelling = above
-        else:
-            raise ValueError(f"{entry} leads to a path that is missing")
-
-
-def directory_in_checkout(
-    path: str, label: str,
-    checkout: tuple[os.stat_result, str, tuple[str, ...]],
-) -> bool:
-    """Whether a directory that Herdr reports is the checkout or lies below
-    it; a directory that cannot be placed keeps every resource.
-
-    ``checkout`` is the checkout's own place from placed_directory(). The
-    directory is inside when it, or a directory above it, is the same
-    directory as the checkout. The directories above it are read from the
-    operating system as ``<spelling>/..``, ``<spelling>/../..`` and so on
-    until the root answers for its own parent, so neither a symbolic link,
-    a ``..`` nor another letter case in the spelling is interpreted here.
-    Under a checkout that is gone, the directory is inside when it lies in
-    the same existing directory under the checkout's missing names (#175).
-    """
-    home, _, home_absent = checkout
-    try:
-        current, spelling, absent = placed_directory(path)
-        if home_absent:
-            return os.path.samestat(current, home) and (
-                absent[:len(home_absent)] == home_absent
-            )
-        while not os.path.samestat(current, home):
-            spelling = f"{spelling}/.."
-            above = os.stat(spelling)
-            if os.path.samestat(above, current):
-                return False
-            current = above
-        return True
-    except (OSError, ValueError) as error:
-        raise RetainedError(
-            f"cannot resolve {label} {path}: {error}"
-        ) from None
-
-
 def remove_unused_checkout(worktree: ReviewWorktree, snapshot: dict) -> dict:
     """Remove an owned checkout that nothing in the Herdr inventory uses.
 
@@ -1017,13 +942,12 @@ def running_owner(
     repository: Repository, pr: int, client: HerdrClient,
 ) -> str:
     """The Implementer that owns the PR, for a line that names it or goes
-    to it (§8.3, §8.5). With several names it must also run in the resolved
-    session; with one, that session was found by its name (#128)."""
+    to it (§8.3, §8.5). It must run in the resolved session, which another
+    Implementer can have matched (#128, #254)."""
     from .owners import pr_owner
 
     name = pr_owner(repository, pr)
-    if len(repository.configuration.implementer.agent_names) > 1:
-        client.require_running(name)
+    client.require_running(name)
     return name
 
 

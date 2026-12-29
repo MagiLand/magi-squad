@@ -1,9 +1,11 @@
 """Several named Implementers in one repository, and the owner of an issue
-and of a pull request (#128)."""
+and of a pull request (#128, #254)."""
 
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import fcntl
+import io
 import json
 import os
 from pathlib import Path
@@ -13,8 +15,11 @@ import unittest
 from unittest.mock import patch
 
 from tests._support import PROJECT_ROOT
-from tests.forge_support import ForgeFixture, ForgejoFixture, is_write
+from tests.forge_support import (
+    ForgeFixture, ForgejoFixture, is_write, with_the_search_of_254,
+)
 from magi_squad import merging, owners
+from magi_squad.cli import main
 from magi_squad.forge import make_forge
 from magi_squad.initialization import (
     MagiSquadError, load_initialized_repository,
@@ -26,6 +31,8 @@ from tests.integration.test_path_check import replaced
 # change, ff12960. To capture them again, check out that commit's src/ and
 # run python -m tests.integration.test_implementers capture <its src folder>.
 BASE_CALLS = PROJECT_ROOT / "tests/fixtures/implementer_base_calls.json"
+PREFIX = "implementer"
+ALFA, BRAVO = f"{PREFIX}-alfa", f"{PREFIX}-bravo"
 
 
 def one_name_run(f: ForgeFixture) -> Iterator[tuple[str, tuple, int]]:
@@ -96,7 +103,6 @@ class Fixture:
     forge; issues 1 to 4 are open."""
 
     fixture: type = ForgeFixture
-    names: tuple[str, ...] = ("one", "two")
 
     def setUp(self) -> None:
         self.f = self.fixture()
@@ -108,20 +114,58 @@ class Fixture:
                 **model["issues"]["1"], "id": number, "number": number}
         self.f.save_model(model)
         self.root = self.f.repo / ".agent-squad/worktrees"
-        self.configure(*self.names)
+        self.running(ALFA, BRAVO)
 
-    def configure(self, *names: str) -> None:
-        """Name the Implementers, all of which run in one session."""
+    def configure(self, prefix: str | None) -> None:
+        """Set the prefix of the names, or leave it out."""
         path = self.f.repo / ".agent-squad/config.json"
         config = json.loads(path.read_text())
         config["implementer"].pop("agent_name", None)
-        config["implementer"]["agent_names"] = list(names)
+        if prefix is not None:
+            config["implementer"]["agent_name"] = prefix
         path.write_text(json.dumps(config))
-        self.running(*names)
+
+    def agent(self, name: str | None, **values: object) -> dict:
+        """An agent of the fake Herdr that works in this repository."""
+        return {"name": name, "cwd": str(self.f.repo), **values}
+
+    def alias(self) -> str:
+        """Another spelling of the checkout: by case where that does not
+        count, and elsewhere through a link."""
+        shouted = self.f.repo.with_name(self.f.repo.name.upper())
+        if shouted.exists():
+            return str(shouted)
+        link = self.f.root / "link"
+        if not link.is_symlink():
+            link.symlink_to(self.f.repo)
+        return str(link)
+
+    def unusable(self) -> list[str]:
+        """Paths, below the checkout and outside it, at which the operating
+        system finds no directory, also where shortening the text would give
+        one (REV-3 of PR #269)."""
+        found = []
+        for base in (self.f.repo / ".agent-squad", self.f.root):
+            (base / "file").touch()
+            if not (base / "loop").is_symlink():
+                (base / "loop").symlink_to("loop")
+            found += [f"{base}/{path}" for path in (
+                "file", "absent", "loop", "file/..", "absent/..", "loop/..",
+                "file/.", "absent/../file/..")]
+        return found
 
     def running(self, *names: str) -> None:
         self.f.herdr_settings(implementers=[
-            {"name": name, "cwd": str(self.f.repo)} for name in names])
+            self.agent(name) for name in names])
+
+    def called_by(self, name: str | None, *others: dict,
+                  **values: object) -> None:
+        """Let the commands of this test run in the pane of ``name``: this
+        process is a parent of each command, so it stands for the shell."""
+        self.f.herdr_settings(
+            implementers=[
+                self.agent(name, pane="own", **values), *others],
+            shells={"own": os.getpid()})
 
     def start(self, issue: int, *options: str, expected: int = 0,
               branch: str | None = None) -> dict:
@@ -130,10 +174,28 @@ class Fixture:
             "--branch", branch or f"issue-{issue}", *options,
             expected=expected, cwd=self.f.repo)
 
-    def reassign(self, issue: int, to: str, expected: int = 0) -> dict:
+    def here(self, *args: str, expected: int = 0) -> dict:
+        """Run the CLI in this process, where a test can replace a part of
+        it. The shell of the pane ``own`` is then this process's parent."""
+        output, error = io.StringIO(), io.StringIO()
+        self.f.herdr_settings(shells={"own": os.getppid()})
+        with patch.dict(os.environ, self.f.env, clear=True), \
+                contextlib.chdir(self.f.repo), \
+                contextlib.redirect_stdout(output), \
+                contextlib.redirect_stderr(error):
+            code = main([*args, "--json"])
+        self.assertEqual(code, expected, error.getvalue())
+        return (json.loads(output.getvalue()) if code == 0
+                else {"error": error.getvalue().strip()})
+
+    def reassign(
+        self, issue: int, to: str | None = None, expected: int = 0,
+    ) -> dict:
+        """Without ``to`` the caller takes the issue over."""
         return self.f.cli(
             "issue", "reassign", "--as", "implementer", "--issue",
-            str(issue), "--to", to, expected=expected, cwd=self.f.repo)
+            str(issue), *(() if to is None else ("--to", to)),
+            expected=expected, cwd=self.f.repo)
 
     def push(self, issue: int) -> str:
         """Commit and push in the issue worktree; the full head SHA."""
@@ -205,7 +267,7 @@ class LifecycleContract(Fixture):
         f = self.f
         base = f.git("rev-parse", "origin/main")
         heads = {}
-        for issue, name in ((1, "one"), (2, "two")):
+        for issue, name in ((1, ALFA), (2, BRAVO)):
             worktree = self.root / f"issue-{issue}"
             herdr = len(self.herdr_calls())
             writes = self.writes()
@@ -234,7 +296,7 @@ class LifecycleContract(Fixture):
             number = self.create(issue)["number"]
             self.assertEqual(number, issue)
             self.assertEqual(self.read(issue), {**started, "pr": number})
-        for pr, name in ((1, "one"), (2, "two")):
+        for pr, name in ((1, ALFA), (2, BRAVO)):
             head = heads[pr]
             start = len(self.herdr_calls())
             f.cli("reviewer", "launch", "--pr", str(pr))
@@ -257,7 +319,7 @@ class LifecycleContract(Fixture):
                 ("review-result", "--verdict", "needs_human"),
                 ("stopped", "--reason", "scope"),
             )
-            other = "two" if name == "one" else "one"
+            other = BRAVO if name == ALFA else ALFA
             for owner in (name, other):
                 if owner == other:
                     result = self.reassign(pr, other)
@@ -278,7 +340,7 @@ class LifecycleContract(Fixture):
         f.review("approved")
         # Issue 3 has started and has no pull request when the cleanup of
         # PR 1 runs again after its own worktree is gone.
-        self.start(3, "--to", "one", "--accept-unfinished")
+        self.start(3, "--to", ALFA, "--accept-unfinished")
         f.herdr_settings(snapshot_failure=True)
         merge = ("pr", "merge", "--as", "implementer", "--pr", "1")
         f.cli(*merge, expected=3, cwd=f.repo)
@@ -313,29 +375,58 @@ class LifecycleContract(Fixture):
                           f"issue-{issue}"):
             self.push(issue)
 
-    def test_a_version_1_record_merges_after_the_upgrade(self) -> None:
-        """pr merge, and pr cleanup after the forge merged the PR itself,
-        do not need the owner."""
+    def test_the_work_of_the_version_before_goes_on(self) -> None:
+        """#254, Upgrade: an agent under the configured name, a pull request
+        with a version 1 record, and an issue without a record."""
         f = self.f
-        for issue, (names, command) in enumerate((
-            (("one",), "merge"), (("one", "two"), "merge"),
-            (("one",), "cleanup"), (("one", "two"), "cleanup"),
+        for issue, (prefix, command) in enumerate((
+            ("implementer", "merge"), ("dev", "merge"),
+            ("implementer", "cleanup"), ("dev", "cleanup"),
         ), 1):
-            with self.subTest(names=names, command=command):
-                self.configure(*names)
-                self.start(issue, "--to", "one")
+            with self.subTest(prefix=prefix, command=command):
+                self.configure(prefix)
+                self.called_by(prefix)
+                worktree = self.root / f"issue-{issue}"
+                self.assertEqual(
+                    f.cli("implementer", "name", cwd=f.repo)["implementer"],
+                    prefix)
+                # As before issue start: Git makes the worktree, and nothing
+                # holds a record until pr create.
+                f.git("worktree", "add", "-q", "-b", f"issue-{issue}",
+                      str(worktree), "origin/main")
+                self.assertEqual(self.reported(issue), [prefix])
                 head = self.push(issue)
                 self.create(issue)
+                self.assertEqual(self.read(issue)["implementer"], prefix)
                 self.version_1(issue)
                 self.assertEqual(
                     f.cli("status", "--pr", str(issue))["implementer"],
-                    "one" if len(names) == 1 else None)
-                f.cli("review", "post", "--as", "reviewer", "--pr",
-                      str(issue), "--head", head, "--base",
-                      f.git("merge-base", head, "origin/main"), "--verdict",
-                      "approved", "--summary", f.summary,
+                    prefix)
+                at_head = ("--pr", str(issue), "--head", head)
+                start = len(self.herdr_calls())
+                f.cli("reviewer", "launch", "--pr", str(issue))
+                f.cli("reviewer", "adopt", "--pr", str(issue))
+                self.assertEqual(
+                    [line.rsplit(" ", 1)[1]
+                     for _, line in self.prompts(start)],
+                    [f"implementer={prefix}"] * 2)
+                f.cli("stop", "post", "--as", "reviewer", *at_head,
+                      "--reason", "scope", "--body",
+                      f.write("stop.md", "Stop."))
+                f.cli("decision", "post", "--as", "implementer", "--pr",
+                      str(issue), "--finding", "none", "--kind",
+                      "continuation", "--recommendation", "none", "--body",
+                      f.write("decision.md", "Go on."))
+                f.cli("review", "post", "--as", "reviewer", *at_head,
+                      "--base", f.git("merge-base", head, "origin/main"),
+                      "--verdict", "approved", "--summary", f.summary,
                       "--verified-dispositions", f.verified, "--threads",
                       f.write("threads.json", "[]"))
+                for handoff in (("stopped", "--reason", "scope"),
+                                ("review-result", "--verdict", "approved")):
+                    self.assertEqual(f.cli(
+                        "handoff", handoff[0], *at_head, *handoff[1:]
+                    )["target_agent"], prefix)
                 if command == "cleanup":
                     with patch.dict(os.environ, f.env, clear=True):
                         repository = load_initialized_repository(f.repo)
@@ -346,16 +437,16 @@ class LifecycleContract(Fixture):
                 self.assertTrue(all(s["ok"] for s in result["cleanup"]))
                 self.assertIs(result["merged_outside_pr_merge"],
                               command == "cleanup")
-                self.assertFalse((self.root / f"issue-{issue}").exists())
+                self.assertFalse(worktree.exists())
 
     def test_the_forge_does_not_show_the_blockers(self) -> None:
         self.f.settings(dependencies_denied=["developer"])
         self.assertIs(
-            self.start(1, "--to", "one")["blockers_shown"], False)
+            self.start(1, "--to", ALFA)["blockers_shown"], False)
         result = self.f.run([
             sys.executable, "-m", "magi_squad", "issue", "start", "--as",
             "implementer", "--issue", "2", "--branch", "issue-2", "--to",
-            "two"])
+            BRAVO])
         self.assertIn("The forge did not show which issues block it.\n",
                       result.stdout)
 
@@ -372,7 +463,7 @@ class LifecycleContract(Fixture):
             result = self.f.run([
                 sys.executable, "-m", "magi_squad", "issue", "start", "--as",
                 "implementer", "--issue", "1", "--branch", "issue-1", "--to",
-                "one", *options])
+                ALFA, *options])
             self.assertEqual(result.returncode, 4, result.stderr)
             self.assertIn("Other\\x07/repo#9", result.stderr)
             self.assertNotIn("\x07", result.stderr + result.stdout)
@@ -391,8 +482,9 @@ class ForgejoLifecycleTests(LifecycleContract, unittest.TestCase):
 class OneNameTests(unittest.TestCase):
     def test_herdr_calls_are_those_of_the_base(self) -> None:
         expected = json.loads(BASE_CALLS.read_text())
-        for fields in ({"agent_name": "implementer"},
-                       {"agent_names": ["implementer"]}):
+        expected = {label: with_the_search_of_254(calls)
+                    for label, calls in expected.items()}
+        for fields in ({"agent_name": "implementer"}, {}):
             with self.subTest(fields=fields), ForgeFixture() as f:
                 f.initialize()
                 f.candidate()
@@ -438,27 +530,31 @@ class StartTests(Fixture, unittest.TestCase):
         (self.root / "issue-1/keep").write_text("keep")
         accept = "--accept-unfinished"
         for label, issue, options, branch, expected, says in (
-            ("no name", 2, (), None, 1, ("--to is required", "one, two")),
+            ("no caller", 2, (), None, 1,
+             ("cannot show which Herdr pane is the caller's",
+              "; --to takes the name that the Developer gives")),
             ("another name", 2, ("--to", "three"), None, 1,
-             ("--to 'three' names no configured", "one, two")),
-            ("closed", 4, ("--to", "one"), None, 1, ("#4 is not open",)),
-            ("pull request", 5, ("--to", "one"), None, 1,
+             ("--to 'three' is no Implementer name: it must be"
+              " 'implementer' or one of implementer-alfa,",
+              "implementer-zulu")),
+            ("closed", 4, ("--to", ALFA), None, 1, ("#4 is not open",)),
+            ("pull request", 5, ("--to", ALFA), None, 1,
              ("#5 is a pull request",)),
-            ("unknown", 99, ("--to", "one"), None, 1, ("404",)),
-            ("invalid", 2, ("--to", "one"), "a..b", 1,
+            ("unknown", 99, ("--to", ALFA), None, 1, ("404",)),
+            ("invalid", 2, ("--to", ALFA), "a..b", 1,
              ("not a valid branch name",)),
-            ("expanded", 2, ("--to", "one"), "@{-1}", 1,
+            ("expanded", 2, ("--to", ALFA), "@{-1}", 1,
              ("not a valid branch name",)),
-            ("base", 2, ("--to", "one"), "main", 1, ("the base branch",)),
-            ("local", 2, ("--to", "one"), "local", 1,
+            ("base", 2, ("--to", ALFA), "main", 1, ("the base branch",)),
+            ("local", 2, ("--to", ALFA), "local", 1,
              ("branch local exists already",)),
-            ("remote", 2, ("--to", "one"), "remote", 1,
+            ("remote", 2, ("--to", ALFA), "remote", 1,
              ("branch remote exists already on origin",)),
-            ("remote with a space", 2, ("--to", "one"), "a\u00a0b", 1,
+            ("remote with a space", 2, ("--to", ALFA), "a\u00a0b", 1,
              ("exists already on origin",)),
-            ("path", 1, ("--to", "one"), None, 1,
+            ("path", 1, ("--to", ALFA), None, 1,
              (str(self.root / "issue-1"), "not a registered worktree")),
-            ("blocked", 3, ("--to", "one"), None, 4,
+            ("blocked", 3, ("--to", ALFA), None, 4,
              ("blocked by open issues: MagiLand/trial#1,"
               " MagiLand/trial#2",)),
         ):
@@ -470,11 +566,11 @@ class StartTests(Fixture, unittest.TestCase):
 
     def test_both_commands_require_the_implementer_role(self) -> None:
         """REV-3 of PR #251."""
-        self.start(1, "--to", "one")
+        self.start(1, "--to", ALFA)
         for command in (
             ("issue", "start", "--issue", "2", "--branch", "issue-2",
-             "--to", "two"),
-            ("issue", "reassign", "--issue", "1", "--to", "two"),
+             "--to", BRAVO),
+            ("issue", "reassign", "--issue", "1", "--to", BRAVO),
         ):
             for role in ((), ("--as", "reviewer")):
                 with self.subTest(command=command[1], role=role):
@@ -490,62 +586,59 @@ class StartTests(Fixture, unittest.TestCase):
         model = self.f.read_model()
         model["issues"]["1"]["number"] = 44
         self.f.save_model(model)
-        self.refused(1, "--to", "one", expected=1, says=(
+        self.refused(1, "--to", ALFA, expected=1, says=(
             "the forge answered with issue #44 for issue #1",))
 
     def test_a_started_issue_is_refused(self) -> None:
         path = self.root / "issue-1"
-        self.start(1, "--to", "one")
+        self.start(1, "--to", ALFA)
         for branch in ("issue-1", "another"):
             for extra in ((), ("--accept-unfinished",)):
                 self.refused(
-                    1, "--to", "two", *extra, branch=branch, expected=1,
+                    1, "--to", BRAVO, *extra, branch=branch, expected=1,
                     says=(f"#1 has started: its worktree is {path}",))
         self.record(1).unlink()
-        self.refused(1, "--to", "two", expected=1, says=(
-            str(path), "issue reassign --as implementer --issue 1 --to"))
+        error = self.start(1, "--to", BRAVO, expected=1)["error"]
+        self.assertIn(str(path), error)
+        self.assertTrue(error.endswith(
+            "run magi-squad issue reassign --as implementer --issue 1"))
 
     def test_an_unfinished_issue_needs_the_option(self) -> None:
         f = self.f
-        self.start(1, "--to", "one")
+        self.start(1, "--to", ALFA)
         path = self.root / "issue-1"
-        self.refused(2, "--to", "one", expected=4, says=(
-            "'one' owns unfinished issues", f"#1 (no PR, {path})",
+        self.refused(2, "--to", ALFA, expected=4, says=(
+            f"{ALFA!r} owns unfinished issues", f"#1 (no PR, {path})",
             "--accept-unfinished"))
         self.push(1)
         self.create(1)
         says = (f"#1 (PR #1, {path})",)
-        self.refused(2, "--to", "one", expected=4, says=says)
+        self.refused(2, "--to", ALFA, expected=4, says=says)
         # Neither a detached HEAD nor a commit that is not pushed ends it.
         f.git("commit", "-q", "--allow-empty", "-m", "test: local", cwd=path)
         f.git("switch", "-q", "--detach", cwd=path)
-        self.refused(2, "--to", "one", expected=4, says=says)
-        self.assertEqual(self.reported(1), ["one"])
-        self.assertEqual(f.cli("status", "--pr", "1")["implementer"], "one")
-        # With one name every valid record is that Implementer's.
-        self.configure("renamed")
-        self.refused(2, expected=4, says=says)
+        self.refused(2, "--to", ALFA, expected=4, says=says)
+        self.assertEqual(self.reported(1), [ALFA])
+        self.assertEqual(f.cli("status", "--pr", "1")["implementer"], ALFA)
+        # Version 1 holds no name and belongs to the bare prefix.
         self.version_1(1)
-        self.refused(2, expected=4, says=says)
-        self.configure("one", "two")
-        # Version 1 has no owner among several, and a record that is not
-        # valid counts for nobody.
-        self.start(2, "--to", "two")
+        self.refused(2, "--to", PREFIX, expected=4, says=says)
+        self.start(2, "--to", BRAVO)
         f.git("switch", "-q", "issue-1", cwd=path)
-        self.reassign(1, "one")
+        self.reassign(1, ALFA)
         accepted = {"issue": 1, "pr": 1, "worktree": str(path)}
         self.assertEqual(
-            self.start(3, "--to", "one", "--accept-unfinished")[
+            self.start(3, "--to", ALFA, "--accept-unfinished")[
                 "accepted_unfinished"], [accepted])
 
     def test_an_issue_that_is_given_up_is_cleared_with_git(self) -> None:
-        self.start(1, "--to", "one")
+        self.start(1, "--to", ALFA)
         record = self.record(1)
         self.f.git("worktree", "remove", str(self.root / "issue-1"))
         self.assertFalse(record.exists())
-        self.refused(1, "--to", "one", expected=1,
+        self.refused(1, "--to", ALFA, expected=1,
                      says=("branch issue-1 exists already",))
-        self.start(1, "--to", "one", branch="again")
+        self.start(1, "--to", ALFA, branch="again")
 
     def in_process(self, **patches: object) -> str:
         """Start issue 1 in this process with parts of the module replaced;
@@ -556,7 +649,7 @@ class StartTests(Fixture, unittest.TestCase):
             with self.assertRaises(MagiSquadError) as raised:
                 owners.start_issue(
                     repository, make_forge(repository, "implementer"), 1,
-                    "issue-1", "one")
+                    "issue-1", ALFA)
         return f"{type(raised.exception).__name__}: {raised.exception}"
 
     def test_the_directory_appears_after_the_checks(self) -> None:
@@ -590,48 +683,48 @@ class StartTests(Fixture, unittest.TestCase):
     def test_the_record_cannot_be_written(self) -> None:
         self.hook('chmod a-w "$(git rev-parse --absolute-git-dir)"\n')
         path = self.root / "issue-1"
-        error = self.start(1, "--to", "one", expected=3)["error"]
+        error = self.start(1, "--to", ALFA, expected=3)["error"]
         admin = self.record(1).parent
         admin.chmod(0o755)
         for text in (str(path), "Permission denied",
-                     "issue reassign --as implementer --issue 1 --to one"):
+                     f"issue reassign --as implementer --issue 1 --to {ALFA}"):
             self.assertIn(text, error)
         self.assertEqual(
             self.f.git("symbolic-ref", "--short", "HEAD", cwd=path),
             "issue-1")
         self.assertEqual(
             [p.name for p in admin.iterdir() if "agent-squad" in p.name], [])
-        self.reassign(1, "one")
+        self.reassign(1, ALFA)
         self.assertEqual((self.read(1)["implementer"], self.read(1)["pr"]),
-                         ("one", None))
+                         (ALFA, None))
 
     def test_another_command_wrote_the_record_first(self) -> None:
         """REV-1 of PR #251: issue start replaces no record."""
         def add_then_lose(*args: object) -> None:
             add_worktree(*args)
-            self.reassign(1, "two")
+            self.reassign(1, BRAVO)
 
         add_worktree = owners.add_worktree
         error = self.in_process(add_worktree=add_then_lose)
         self.assertRegex(error, "^RetainedError: .*another command has"
                          " written one")
-        self.assertEqual(self.read(1)["implementer"], "two")
+        self.assertEqual(self.read(1)["implementer"], BRAVO)
 
     def test_git_cannot_create_the_worktree(self) -> None:
         self.f.git("branch", "taken")
-        error = self.start(1, "--to", "one", branch="taken/issue-1",
+        error = self.start(1, "--to", ALFA, branch="taken/issue-1",
                            expected=1)["error"]
         self.assertIn("git worktree add failed: ", error)
         self.assertIn("refs/heads/taken", error)
         self.assertFalse((self.root / "issue-1").exists())
         # Git reports a failure and has still made the worktree.
         self.hook("exit 1\n")
-        error = self.start(1, "--to", "one", expected=3)["error"]
+        error = self.start(1, "--to", ALFA, expected=3)["error"]
         self.assertIn("is registered without an ownership record", error)
-        self.assertIn("issue reassign --as implementer --issue 1 --to one",
-                      error)
-        self.reassign(1, "one")
-        self.assertEqual(self.reported(1), ["one"])
+        self.assertIn(
+            f"issue reassign --as implementer --issue 1 --to {ALFA}", error)
+        self.reassign(1, ALFA)
+        self.assertEqual(self.reported(1), [ALFA])
 
 
 class OwnerTests(Fixture, unittest.TestCase):
@@ -639,7 +732,7 @@ class OwnerTests(Fixture, unittest.TestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.start(1, "--to", "one")
+        self.start(1, "--to", ALFA)
         self.head = self.push(1)
         self.create(1)
         f = self.f
@@ -679,31 +772,62 @@ class OwnerTests(Fixture, unittest.TestCase):
         return (self.f.cli("status", "--pr", "1")["implementer"],
                 *self.reported(1))
 
+    def test_the_owner_that_each_record_gives(self) -> None:
+        """#254 part 2, for both reads."""
+        record, original = self.record(1), self.record(1).read_text()
+        for name, change, owners_found in (
+            ("version 2, of the pool", lambda: None, (ALFA, ALFA)),
+            ("version 2, the bare prefix",
+             lambda: self.edit(1, implementer=PREFIX), (PREFIX, PREFIX)),
+            ("version 2, outside the prefix",
+             lambda: self.edit(1, implementer="gone"), ("gone", "gone")),
+            ("version 1", lambda: self.version_1(1), (PREFIX, PREFIX)),
+            ("no record", lambda: record.unlink(), (None, PREFIX)),
+            ("not valid", lambda: self.edit(1, "branch"), (None, None)),
+            ("not JSON", lambda: record.write_text("{"), (None, None)),
+            ("another PR", lambda: self.edit(1, pr=7), (None, ALFA)),
+        ):
+            with self.subTest(name):
+                record.write_text(original)
+                change()
+                self.assertEqual(self.view(), owners_found)
+        record.write_text(original)
+        self.start(2, "--to", BRAVO)
+        self.assertEqual(self.reported(1, 2, 3), [ALFA, BRAVO, None])
+        self.edit(2, pr=1)
+        self.assertEqual(self.view(), (None, ALFA))
+        self.assertEqual(self.reported(2), [BRAVO])
+        self.f.git("worktree", "remove", "--force",
+                   str(self.root / "issue-2"))
+        # The configured prefix decides only where no name is recorded.
+        self.configure("dev")
+        self.assertEqual(self.view(), (ALFA, ALFA))
+        self.version_1(1)
+        self.assertEqual(self.view(), ("dev", "dev"))
+        self.f.git("worktree", "remove", "--force",
+                   str(self.root / "issue-1"))
+        self.f.worktree = self.f.repo
+        self.assertEqual(self.view(), (None, None))
+
     def test_without_an_owner_nothing_is_sent_or_created(self) -> None:
         f = self.f
         self.f.decision(kind="continuation", body="Go on.")
         four = (*self.reviewers, *self.handoffs)
         record, original = self.record(1), self.record(1).read_text()
-        command = "issue reassign --as implementer --issue 1 --to"
-        self.assertEqual(self.view(), ("one", "one"))
-        self.version_1(1)
-        self.refused(four, 1, "is version 1", command, str(record))
-        self.refused_create(1, "is version 1", command, str(record))
-        self.assertEqual(self.view(), (None, None))
+        none = "PR #1 has no owner: no ownership record"
+        self.edit(1, pr=7)
+        self.refused(four, 1, none)
+        # Not the bare prefix's, although the issue is and it runs.
+        self.running(PREFIX)
+        record.unlink()
+        self.refused(four, 1, none)
+        self.running(ALFA, BRAVO)
         record.write_text(original)
-        self.edit(1, implementer="gone")
-        self.refused(four, 1, "names 'gone'", command)
-        self.refused_create(1, "names 'gone'", command)
-        self.assertEqual(self.view(), (None, None))
-        self.edit(1, implementer="one", pr=7)
-        self.refused(four, 1, "PR #1 has no owner: no ownership record")
-        record.write_text(original)
-        self.start(2, "--to", "two")
+        self.start(2, "--to", BRAVO)
         # A second record that names the PR, whether or not it is valid.
         self.edit(2, pr=1)
         self.refused(four, 1, "several ownership records name it",
                      str(record), str(self.record(2)))
-        self.assertEqual(self.view(), (None, "one"))
         f.git("worktree", "remove", "--force", str(self.root / "issue-2"))
         # A record that counts and is not valid is an error of its own.
         for absent, values in (
@@ -718,52 +842,149 @@ class OwnerTests(Fixture, unittest.TestCase):
                 self.refused(four, 3, "record is not valid", str(record))
                 self.refused_create(3, "record is not valid", str(record))
                 self.assertEqual(self.view(), (None, None))
-        # With one name nobody reads the record.
-        self.configure("one")
-        self.assertEqual(self.view(), ("one", "one"))
+
+    def test_the_record_changes_after_it_was_found(self) -> None:
+        """REV-2 of PR #269: a record that no longer names the PR gives it
+        no owner, neither the bare prefix nor the owner of another PR."""
+        f = self.f
+        f.decision(kind="continuation", body="Go on.")
+        self.running(ALFA, BRAVO, PREFIX)
+        record, original = self.record(1), self.record(1).read_text()
+        named = owners.named_implementations
+        for name, change, code, says in (
+            ("gone", record.unlink, 1, "PR #1 has no owner"),
+            ("another PR", lambda: self.edit(1, pr=2, implementer=BRAVO), 1,
+             "PR #1 has no owner"),
+            ("no PR", lambda: self.edit(1, pr=None), 1,
+             "PR #1 has no owner"),
+            ("not valid", lambda: self.edit(1, "branch"), 3,
+             "record is not valid"),
+        ):
+            def found_then_changed(*args: object) -> list:
+                found = named(*args)
+                change()
+                return found
+
+            for command in (*self.reviewers, *self.handoffs, None):
+                with self.subTest(name, command=command):
+                    record.write_text(original)
+                    start = len(self.herdr_calls())
+                    with patch.object(owners, "named_implementations",
+                                      found_then_changed):
+                        if command is None:
+                            self.assertIsNone(self.here(
+                                "status", "--pr", "1")["implementer"])
+                            continue
+                        self.assertIn(says, self.here(
+                            *command, expected=code)["error"])
+                    self.assertEqual(self.prompts(start), [])
+                    self.assertFalse(
+                        list(self.root.glob("reviewer-*")))
+
+    def test_a_record_that_is_no_regular_file(self) -> None:
+        """REV-7 of PR #269: a named pipe without a writer blocks its
+        reader."""
+        self.f.decision(kind="continuation", body="Go on.")
+        self.record(1).unlink()
+        os.mkfifo(self.record(1))
+        self.assertEqual(self.view(), (None, None))
+        start = len(self.herdr_calls())
+        for command in self.reviewers:
+            self.assertIn("PR #1 has no owner",
+                          self.f.cli(*command, expected=1)["error"])
+        self.assertEqual(self.prompts(start), [])
+
+    def test_a_malformed_listing_sends_nothing(self) -> None:
+        """REV-4 of PR #269."""
+        self.f.decision(kind="continuation", body="Go on.")
+        self.f.herdr_settings(implementers=[
+            self.agent(ALFA, status=["idle"])])
+        self.refused((*self.reviewers, *self.handoffs), 1,
+                     "no running Herdr session holds Implementer",
+                     "could not be read: fixture (Herdr agent listing has an"
+                     " invalid agent_status)")
 
     def test_the_owner_must_run_in_the_session(self) -> None:
         self.f.decision(kind="continuation", body="Go on.")
-        says = "'one' does not run in the Herdr session fixture"
-        self.running("two")
-        self.refused((*self.reviewers, *self.handoffs), 1, says)
-        # An agent of that name that belongs to another repository.
-        self.f.herdr_settings(implementers=[
-            {"name": "one", "cwd": str(self.f.root)},
-            {"name": "two", "cwd": str(self.f.repo)}])
-        self.refused((*self.reviewers, *self.handoffs), 1, says)
-        self.running("one")
+        four = (*self.reviewers, *self.handoffs)
+        says = f"{ALFA!r} does not run in the Herdr session fixture"
+        for name, alfa, reason in (
+            ("absent", (), ""),
+            ("another repository",
+             (self.agent(ALFA, cwd=str(self.f.root)),),
+             f": it does not work in {self.f.repo}"),
+            ("no directory",
+             (self.agent(ALFA, cwd=str(self.f.repo / "absent")),),
+             ": Herdr reports no usable working directory for it"),
+            ("another kind", (self.agent(ALFA, kind="claude"),),
+             ": it has the kind 'claude', not 'codex'"),
+            ("starting", (self.agent(ALFA, kind=None),),
+             ": it is still starting"),
+        ):
+            with self.subTest(name):
+                self.f.herdr_settings(
+                    implementers=[*alfa, self.agent(BRAVO)])
+                self.refused(four, 1, says + reason)
+        for cwd in self.unusable():
+            with self.subTest(cwd=cwd):
+                self.f.herdr_settings(implementers=[
+                    self.agent(ALFA, cwd=cwd), self.agent(BRAVO)])
+                self.refused(self.reviewers[:1], 1, says + ": Herdr reports"
+                             " no usable working directory for it")
+        # Alone, it gives no session either.
+        self.f.herdr_settings(implementers=[self.agent(
+            ALFA, cwd=f"{self.f.repo}/absent/..")])
+        self.refused(four, 1, "no running Herdr session holds Implementer")
+        self.running(ALFA)
         self.assertEqual(self.f.cli(*self.reviewers[0])["observed_state"],
                          "working")
 
-    def test_pr_create_needs_the_owner(self) -> None:
-        self.start(2, "--to", "two")
+    def test_an_owner_outside_the_present_prefix(self) -> None:
+        """Its name need not be one of the configuration, but one that is
+        must run for the session to be found."""
+        self.f.decision(kind="continuation", body="Go on.")
+        self.edit(1, implementer="former")
+        self.running("former")
+        self.refused(self.handoffs, 1, "no running Herdr session holds")
+        self.running("former", PREFIX)
+        start = len(self.herdr_calls())
+        self.f.cli(*self.reviewers[0])
+        self.assertTrue(
+            self.prompts(start)[0][1].endswith(" implementer=former"))
+        for command in self.handoffs:
+            self.assertEqual(self.f.cli(*command)["target_agent"], "former")
+
+    def test_pr_create_needs_a_valid_record_or_none(self) -> None:
+        self.start(2, "--to", BRAVO)
         self.push(2)
         record, original = self.record(2), self.record(2).read_text()
-        command = "issue reassign --as implementer --issue 2 --to"
-        for change, expected, says in (
-            (lambda: record.unlink(), 1, ("no ownership record", command)),
-            (lambda: self.edit(2, "implementer", schema_version=1, pr=9), 1,
-             ("is version 1", command)),
-            (lambda: self.edit(2, implementer="gone"), 1,
-             ("names 'gone'", command)),
-            (lambda: self.edit(2, "pr"), 3, ("not valid", str(record))),
-            (lambda: record.write_text("{"), 3, ("not valid", str(record))),
+        for change in (
+            lambda: self.edit(2, "pr"), lambda: record.write_text("{"),
         ):
-            with self.subTest(says=says):
-                record.write_text(original)
-                change()
-                before = self.everything()
-                error = self.create(2, expected=expected)["error"]
-                for text in says:
-                    self.assertIn(text, error)
-                self.assertEqual(self.everything(), before)
-                self.assertEqual(self.reported(2), [None])
+            record.write_text(original)
+            change()
+            before = self.everything()
+            error = self.create(2, expected=3)["error"]
+            self.assertIn("not valid", error)
+            self.assertIn(str(record), error)
+            self.assertEqual(self.everything(), before)
+            self.assertEqual(self.reported(2), [None])
+        # From the issue's worktree only, as before (exit 3).
+        error = self.f.cli(
+            "pr", "create", "--as", "implementer", "--issue", "2", "--task",
+            self.f.task, "--report", self.f.report, expected=3,
+            cwd=self.root / "issue-1")["error"]
+        self.assertIn("run pr create from the issue worktree", error)
+        # The owner's name, whatever the present prefix; nobody asks Herdr.
         record.write_text(original)
+        self.edit(2, implementer="gone")
+        herdr = len(self.herdr_calls())
         self.create(2)
-        self.assertEqual(self.read(2)["pr"], 2)
+        self.assertEqual((self.read(2)["pr"], self.read(2)["implementer"]),
+                         (2, "gone"))
+        self.assertEqual(len(self.herdr_calls()), herdr)
 
-    def test_pr_create_with_one_name_writes_version_2(self) -> None:
+    def test_pr_create_without_a_record_writes_the_bare_prefix(self) -> None:
         """A worktree that Git made, as before issue start."""
         f = self.f
         self.configure("only")
@@ -782,34 +1003,36 @@ class OwnerTests(Fixture, unittest.TestCase):
         herdr, forge = len(self.herdr_calls()), len(f.read_model()["calls"])
         record, original = self.record(1), self.read(1)
         path = str(self.root / "issue-1")
-        result = {"issue": 1, "implementer": "two", "previous": "one",
+        result = {"issue": 1, "implementer": BRAVO, "previous": ALFA,
                   "changed": True, "pr": 1, "worktree": path,
                   "other_unfinished": []}
-        self.assertEqual(self.reassign(1, "two"), result)
-        self.assertEqual(self.read(1), {**original, "implementer": "two"})
+        self.assertEqual(self.reassign(1, BRAVO), result)
+        self.assertEqual(self.read(1), {**original, "implementer": BRAVO})
         # The same name again changes nothing, not even the file.
         before = record.stat()
-        self.assertEqual(self.reassign(1, "two"),
-                         {**result, "previous": "two", "changed": False})
+        self.assertEqual(self.reassign(1, BRAVO),
+                         {**result, "previous": BRAVO, "changed": False})
         self.assertEqual(record.stat(), before)
         # Version 1 becomes version 2, and the PR number stays.
         self.version_1(1)
-        self.assertEqual(self.reassign(1, "one"), {
-            **result, "implementer": "one", "previous": None})
+        self.assertEqual(self.reassign(1, ALFA), {
+            **result, "implementer": ALFA, "previous": None})
         self.assertEqual(self.read(1), original)
         # A record that names another branch than the one checked out.
         f.git("switch", "-q", "-c", "other", cwd=self.root / "issue-1")
-        self.reassign(1, "two")
-        self.assertEqual(self.read(1), {**original, "implementer": "two"})
+        self.reassign(1, BRAVO)
+        self.assertEqual(self.read(1), {**original, "implementer": BRAVO})
         # No record: the checked-out branch, and no PR.
         record.unlink()
-        self.assertEqual(self.reassign(1, "one"), {
-            **result, "implementer": "one", "previous": None, "pr": None})
+        self.assertEqual(self.reassign(1, ALFA), {
+            **result, "implementer": ALFA, "previous": None, "pr": None})
         self.assertEqual(
             self.read(1), {**original, "branch": "other", "pr": None})
-        # With one configured name it still corrects the record.
+        # Another prefix gives other names, and the bare prefix is one.
         self.configure("sole")
-        self.assertEqual(self.reassign(1, "sole")["previous"], "one")
+        self.assertIn("is no Implementer name",
+                      self.reassign(1, ALFA, expected=1)["error"])
+        self.assertEqual(self.reassign(1, "sole")["previous"], ALFA)
         self.assertEqual(self.read(1)["implementer"], "sole")
         self.assertEqual(len(self.herdr_calls()), herdr)
         self.assertEqual(len(f.read_model()["calls"]), forge)
@@ -824,34 +1047,34 @@ class OwnerTests(Fixture, unittest.TestCase):
                 says, self.reassign(issue, to, expected=expected)["error"])
             self.assertEqual(self.everything(), before)
 
-        refuse(1, "three", 1, "names no configured Implementer")
-        refuse(2, "two", 1, "no worktree is registered at")
+        refuse(1, "three", 1, "--to 'three' is no Implementer name")
+        refuse(2, BRAVO, 1, "no worktree is registered at")
         for content in ("{", "[]", original.replace('"issue": 1', '"issue": 2')
                         ):
             record.write_text(content)
-            refuse(1, "two", 3, "record is not valid")
+            refuse(1, BRAVO, 3, "record is not valid")
         record.unlink()
         record.symlink_to(self.f.repo / "example.py")
-        refuse(1, "two", 3, "not a regular file")
+        refuse(1, BRAVO, 3, "not a regular file")
         record.unlink()
         record.write_text(original)
         self.f.git("switch", "-q", "--detach", cwd=worktree)
-        refuse(1, "two", 1, "no branch is checked out")
+        refuse(1, BRAVO, 1, "no branch is checked out")
 
     def test_reassign_during_pr_create_keeps_the_new_owner(self) -> None:
         """pr create reads the record again when it writes the number."""
         from magi_squad.merging import (
             implementation_identity, record_implementation,
         )
-        self.start(2, "--to", "two")
+        self.start(2, "--to", BRAVO)
         with patch.dict(os.environ, self.f.env, clear=True):
             repository = load_initialized_repository(self.root / "issue-2")
             record, identity = implementation_identity(
                 repository, 2, "issue-2")
-            self.reassign(2, "one")
+            self.reassign(2, ALFA)
             record_implementation(repository, record, identity, 8)
             self.assertEqual(
-                self.read(2), {**identity, "pr": 8, "implementer": "one"})
+                self.read(2), {**identity, "pr": 8, "implementer": ALFA})
             with self.assertRaisesRegex(MagiSquadError, "PR #9 created"):
                 record_implementation(repository, record, identity, 9)
             self.assertEqual(self.read(2)["pr"], 8)
@@ -859,7 +1082,7 @@ class OwnerTests(Fixture, unittest.TestCase):
     def test_overlapping_writers_keep_both_updates(self) -> None:
         """REV-1 of PR #251: the PR's number and the new owner both stay,
         whichever command writes first."""
-        self.start(2, "--to", "two")
+        self.start(2, "--to", BRAVO)
         original = self.record(2).read_text()
         with patch.dict(os.environ, self.f.env, clear=True):
             repository = load_initialized_repository(self.root / "issue-2")
@@ -871,14 +1094,14 @@ class OwnerTests(Fixture, unittest.TestCase):
                     repository, record, identity, 8)
 
             def reassign() -> None:
-                owners.reassign_issue(repository, 2, "one")
+                owners.reassign_issue(repository, 2, ALFA)
 
             for first, second in ((create, reassign), (reassign, create)):
                 with self.subTest(first=first.__name__):
                     record.write_text(original)
                     self.overlap(first, second)
                     self.assertEqual(self.read(2), {
-                        **identity, "pr": 8, "implementer": "one"})
+                        **identity, "pr": 8, "implementer": ALFA})
 
     def overlap(self, first: Callable, second: Callable) -> None:
         """Start ``second`` when ``first`` is about to replace the record,
@@ -907,19 +1130,14 @@ class OwnerTests(Fixture, unittest.TestCase):
             started[0].result(30)
 
     def test_a_repeated_pr_create_names_the_damaged_record(self) -> None:
-        """REV-11 of PR #251: also when the branch has a PR, and with one
-        name."""
-        for names in (("one",), ("one", "two")):
-            with self.subTest(names=names):
-                self.configure(*names)
-                self.refused_create(1, "a PR already exists")
-                original = self.record(1).read_text()
-                self.edit(1, "pr")
-                self.refused_create(3, "not valid", str(self.record(1)))
-                self.record(1).write_text(original)
-                self.edit(1, branch="other")
-                self.refused_create(3, "ownership differs")
-                self.record(1).write_text(original)
+        """REV-11 of PR #251: also when the branch has a PR."""
+        self.refused_create(1, "a PR already exists")
+        original = self.record(1).read_text()
+        self.edit(1, "pr")
+        self.refused_create(3, "not valid", str(self.record(1)))
+        self.record(1).write_text(original)
+        self.edit(1, branch="other")
+        self.refused_create(3, "ownership differs")
 
 
 class DoctorTests(Fixture, unittest.TestCase):
@@ -933,48 +1151,70 @@ class DoctorTests(Fixture, unittest.TestCase):
              if d["check"] == "Implementer identity"],
         )
 
-    def test_one_identity_row_for_each_name(self) -> None:
+    def test_one_row_for_each_implementer_that_runs(self) -> None:
+        """#254 part 7."""
         f = self.f
-        # The order of the configuration, not of the alphabet.
-        self.configure("two", "one")
-        self.assertEqual(
-            self.rows(), ("pass", [("pass", "two"), ("pass", "one")]))
-        missing = [("warn", f"Implementer {name!r} is not available")
-                   for name in ("two", "one")]
-        self.running("one")
-        self.assertEqual(
-            self.rows(), ("pass", [missing[0], ("pass", "one")]))
-        self.running()
-        self.assertEqual(self.rows(), ("warn", missing))
-        here = str(f.repo)
-        f.herdr_settings(implementers=[
-            {"name": "two", "cwd": str(f.root)}, {"name": "one",
-                                                  "cwd": here}])
+        away = str(f.root)
+        zulu = f"{PREFIX}-zulu"
+        at = "in the Herdr session"
+        for name, agents, session, expected, rows in (
+            # The order of the pool, not that of the listing.
+            ("in order", [self.agent(zulu), self.agent(BRAVO),
+                          self.agent(PREFIX), self.agent(ALFA)],
+             "pass", 0, [("pass", f"{n} {at} fixture")
+                         for n in (PREFIX, ALFA, BRAVO, zulu)]),
+            ("others", [self.agent("planner"), self.agent(None),
+                        self.agent(ALFA, cwd=away), self.agent(BRAVO)],
+             "pass", 0, [("pass", f"{BRAVO} {at} fixture")]),
+            ("starting", [self.agent(ALFA, kind=None)],
+             "warn", 0, [("warn", f"{ALFA} {at} fixture is still"
+                          " starting")]),
+            ("wrong kind", [self.agent(ALFA, kind="claude"),
+                            self.agent(BRAVO)],
+             "pass", 1, [("fail", f"{ALFA} {at} fixture has the kind"
+                          " 'claude', not 'codex'"),
+                         ("pass", f"{BRAVO} {at} fixture")]),
+            ("another spelling", [self.agent(ALFA, cwd=self.alias())],
+             "pass", 0, [("pass", f"{ALFA} {at} fixture")]),
+            ("none", [self.agent(ALFA, cwd=away)],
+             "warn", 0, [("warn", "no Implementer runs")]),
+            ("no usable directory",
+             [self.agent(ALFA, cwd=f"{f.repo}/absent"),
+              self.agent(BRAVO, cwd=f"{f.repo}/absent/..")],
+             "warn", 0, [("warn", "no Implementer runs")]),
+        ):
+            with self.subTest(name):
+                f.herdr_settings(implementers=agents)
+                self.assertEqual(self.rows(expected), (session, rows))
+
+    def test_a_session_that_cannot_be_read_is_not_an_absent_agent(
+        self,
+    ) -> None:
+        """REV-14 of #252: no word of an error decides."""
+        f = self.f
+        text = "agent 'implementer-alfa' is not available"
+        f.herdr_session("other", agent_list_failure=text)
         self.assertEqual(self.rows(), ("pass", [
-            ("warn", f"Implementer 'two' does not work in {here}"),
-            ("pass", "one")]))
-        f.herdr_settings(implementers=[
-            {"name": "two", "cwd": here, "kind": "claude"},
-            {"name": "one", "cwd": here}])
-        session, (wrong, right) = self.rows(expected=1)
-        self.assertEqual((session, wrong[0], right[0]),
-                         ("pass", "fail", "pass"))
-        # REV-4 of PR #251: a row for each name, whatever could be read.
-        self.running("two", "one")
+            ("pass", f"{n} in the Herdr session fixture")
+            for n in (ALFA, BRAVO)]))
+        self.running()
+        session, rows = self.rows(expected=1)
+        self.assertEqual((session, rows), ("warn", [("fail", (
+            "no Implementer was found, and these Herdr sessions could not be"
+            f" read: other (herdr agent list failed (list_failed): {text})"
+        ))]))
+
+    def test_the_rows_without_one_session_or_without_discovery(self) -> None:
+        f = self.f
+        f.herdr_session("twin", implementers=[self.agent(BRAVO)])
+        self.assertEqual(self.rows(expected=1), ("fail", [
+            ("pass", f"{ALFA} in the Herdr session fixture"),
+            ("pass", f"{BRAVO} in the Herdr session fixture"),
+            ("pass", f"{BRAVO} in the Herdr session twin")]))
         f.env["FAKE_HERDR_CLAUDE_INTEGRATION"] = "outdated"
-        self.assertEqual(self.rows(expected=1), ("pass", [
-            ("warn", f"Implementer {name!r} was not checked, because a"
-             " Herdr discovery failed") for name in ("two", "one")]))
-        del f.env["FAKE_HERDR_CLAUDE_INTEGRATION"]
-        f.herdr_settings(unreadable_agents=["two"])
-        session, (unread, read) = self.rows(expected=1)
-        self.assertEqual((session, unread[0], read),
-                         ("pass", "fail", ("pass", "one")))
-        self.assertRegex(unread[1], "^Implementer 'two': .*unreachable")
-        f.herdr_settings(unreadable_agents=[])
-        self.running("two")
-        f.herdr_session("twin", implementers=[{"name": "one", "cwd": here}])
-        self.assertEqual(self.rows(expected=1)[0], "fail")
+        self.assertEqual(self.rows(expected=1), ("fail", [
+            ("warn", "the Implementers were not checked, because a Herdr"
+             " discovery failed")]))
 
 
 if __name__ == "__main__":

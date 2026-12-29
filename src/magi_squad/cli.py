@@ -134,7 +134,22 @@ def parser() -> argparse.ArgumentParser:
     issue["start"].add_argument("--branch", required=True)
     issue["start"].add_argument("--to")
     issue["start"].add_argument("--accept-unfinished", action="store_true")
-    issue["reassign"].add_argument("--to", required=True)
+    issue["reassign"].add_argument("--to")
+    # No --as: neither touches the forge (#254).
+    implementer = command("implementer", ("launch", "name"))
+    launch = implementer["launch"]
+    launch.usage = (
+        "%(prog)s [-h] [--kind KIND] [--json] [-- AGENT_ARGUMENT ...]"
+    )
+    launch.description = (
+        "Start an Implementer under a free name in this Herdr pane, once"
+        " this command has ended. Only the Developer runs it. The exit code"
+        " covers the checks before the start only: a start that fails prints"
+        " one line in the pane."
+    )
+    launch.add_argument("--kind")
+    for p in implementer.values():
+        p.add_argument("--json", action="store_true")
     skill = command("skill", ("install",))["install"]
     for name in ("claude", "codex", "force", "json"):
         skill.add_argument("--" + name, action="store_true")
@@ -281,6 +296,14 @@ def execute(
         with plain_git(cwd) as environment:
             return execute(args, environment)
     repository = load_initialized_repository(cwd)
+    if args.group == "implementer":
+        if args.command == "name":
+            from .owners import own_name
+
+            return own_name(repository)
+        from .implementers import launch
+
+        return launch(repository, args.kind, args.agent_arguments)
     if args.group == "events":
         assert repository.configuration is not None
         return events.report(
@@ -523,6 +546,32 @@ def one_line(text: str) -> str:
     return shown.encode(encoding, "backslashreplace").decode(encoding)
 
 
+def implementer_lines(command: str, result: dict) -> list[str]:
+    """The plain output of ``implementer launch`` and ``implementer name``."""
+    if command == "launch":
+        return [
+            f'The Implementer starts in this pane, {result["pane"]} of the'
+            f' Herdr session {one_line(result["session"])}, with the kind'
+            f' {result["kind"]}.',
+            *(f"The Herdr session {one_line(name)} could not be read."
+              for name in result["unread_sessions"]),
+        ]
+    left = result["left_unfinished"]
+    if left is None:
+        return [result["implementer"], (
+            "Unfinished issues whose owner is gone are not known, because a"
+            " Herdr session or an agent's working directory could not be"
+            " read."
+        )]
+    return [result["implementer"], *(
+        f'Issue #{entry["issue"]} is unfinished and its owner'
+        f' {one_line(entry["implementer"])} is gone: '
+        + (f'PR #{entry["pr"]}' if entry["pr"] else "no PR")
+        + f', {one_line(entry["worktree"])}'
+        for entry in left
+    )]
+
+
 def reply_option_error(args: argparse.Namespace) -> str | None:
     """Refuse option combinations before any forge call."""
     if args.disposition and args.role != "implementer":
@@ -552,16 +601,31 @@ def json_default(value: object) -> object:
     raise TypeError(f"cannot encode {type(value).__name__}")
 
 
+def split_agent_arguments(
+    arguments: list[str],
+) -> tuple[list[str], tuple[str, ...]]:
+    """Take what follows ``--`` in ``implementer launch`` off the command
+    line. It goes to the agent as it is, so argparse never sees it: argparse
+    would drop a second ``--`` or, without the first, take a stray word for
+    an agent argument (#254)."""
+    if arguments[:2] != ["implementer", "launch"] or "--" not in arguments:
+        return arguments, ()
+    end = arguments.index("--")
+    return arguments[:end], tuple(arguments[end + 1:])
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run one command and record its event (docs/events.md)."""
     started = time.monotonic()
     events.forget()
     root = parser()
-    arguments = sys.argv[1:] if argv is None else list(argv)
+    arguments, agent_arguments = split_agent_arguments(
+        sys.argv[1:] if argv is None else list(argv))
     args = None
     exit_code = 1
     try:
         args = root.parse_args(arguments)
+        args.agent_arguments = agent_arguments
         exit_code = run(root, args)
         return exit_code
     except SystemExit as stop:
@@ -642,6 +706,9 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             for line in events.report_lines(result):
                 print(line)
             print(json.dumps(result, indent=2, default=json_default))
+        elif args.group == "implementer":
+            for line in implementer_lines(args.command, result):
+                print(line)
         elif args.group == "doctor":
             for d in result["diagnostics"]:
                 print(f'{d["severity"].upper()} {d["check"]}: {d["detail"]}')

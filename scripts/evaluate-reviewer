@@ -443,6 +443,19 @@ def build(args: argparse.Namespace) -> int:
         str(worktree), record["head"], env=env)
     git(worktree, "branch", "--quiet",
         f"--set-upstream-to=origin/{pull['head_ref']}", env=env)
+    # A pull request that no ownership record names has no owner. A record of
+    # version 1 is one that every runtime reads, and it belongs to the bare
+    # prefix, which is the name of the case's Implementer (#254).
+    admin = Path(git(worktree, "rev-parse", "--absolute-git-dir",
+                     env=env).decode().strip())
+    (admin / "agent-squad-implementation.json").write_text(json.dumps({
+        "schema_version": 1,
+        "path": str(worktree.resolve()),
+        "common": str((primary_copy / ".git").resolve()),
+        "branch": pull["head_ref"],
+        "issue": record["issue"],
+        "pr": record["pull_request"],
+    }, indent=2) + "\n")
     (case / "herdr.json").write_text(json.dumps({
         "workspaces": [], "tabs": [], "panes": [], "agents": [],
         "calls": [], "next_id": 1,

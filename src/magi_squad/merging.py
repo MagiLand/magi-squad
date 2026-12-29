@@ -232,11 +232,10 @@ def implementation_identity(
         raise RetainedError(f"run pr create from the issue worktree: {path}")
     metadata = implementation_metadata(repository, path, branch)
     if not entry_remains(metadata):
-        names = repository.configuration.implementer.agent_names
-        if len(names) != 1:
-            raise MagiSquadError(f"no ownership record: {metadata}")
+        # Without a record the issue belongs to the bare prefix (§5.2).
         return metadata, new_implementation(
-            repository, path, branch, issue, names[0]
+            repository, path, branch, issue,
+            repository.configuration.implementer.agent_name,
         )
     owner = read_implementation(repository, metadata)
     if owner["branch"] != branch:
@@ -366,7 +365,7 @@ def named_implementations(
 
     A worktree counts whatever it has checked out, a detached HEAD included:
     the branch is checked only for the single candidate. A worktree whose
-    Git identity cannot be proved, or whose record is a symlink,
+    Git identity cannot be proved, or whose record is no regular file,
     unreadable, or names another PR, is not a candidate.
     """
     root = repository.resolve_root(repository.configuration.worktree_root)
@@ -377,7 +376,7 @@ def named_implementations(
             continue
         try:
             record = linked_record(repository, worktree.root, worktrees)
-            if record.is_symlink() or not record.exists():
+            if record.is_symlink() or not record.is_file():
                 continue
             owner = decode_json(record.read_text())
         except (MagiSquadError, OSError, ValueError):

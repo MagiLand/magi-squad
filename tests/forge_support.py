@@ -530,6 +530,25 @@ class ForgeFixture:
         return self.cli(*args, expected=expected)
 
 
+def with_the_search_of_254(calls: list[list[str]]) -> list[list[str]]:
+    """Herdr calls recorded before #254, with the differences it makes: the
+    search lists the agents in place of reading one, ``doctor`` no longer
+    reads that agent a second time, and discovery asks for the help of two
+    more commands. Every other call stays as it was recorded."""
+    found = []
+    for index, call in enumerate(calls):
+        if call == ["agent", "get", "implementer"]:
+            # The search follows the listing of the sessions at once.
+            if calls[index - 1] == ["session", "list", "--json"]:
+                found.append(["agent", "list"])
+            continue
+        found.append(call)
+        if call == ["agent", "get", "--help"]:
+            found += [["agent", "list", "--help"],
+                      ["pane", "process-info", "--help"]]
+    return found
+
+
 class ForgejoFixture(ForgeFixture):
     def __init__(self, *, path_prefix: str = "") -> None:
         super().__init__()

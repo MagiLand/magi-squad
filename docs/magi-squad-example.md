@@ -7,9 +7,11 @@ for the Implementer and one for the Reviewer. The example's numbers are
 placeholders: issue and PR numbers need not match.
 
 The Developer invokes `$squad-implementer` (Codex) or `/squad-implementer`
-(Claude Code) with “Let's start on issue #42”. The Implementer reads:
+(Claude Code) with “Let's start on issue #42”. The Implementer finds out its
+own name, here `implementer-alfa`, and reads the issue:
 
 ```sh
+magi-squad implementer name --json
 magi-squad issue view --issue 42 --json
 ```
 
@@ -22,11 +24,14 @@ magi-squad issue start --as implementer --issue 42 \
   --branch feat/issue-42-example
 ```
 
-When several Implementers are configured, the Developer says which one the
-agent is, for example “You are implementer-b.”, and the agent adds
-`--to implementer-b`.
+The command finds the name of the Implementer that calls it. Only when it cannot
+show which pane is the agent's own does the Implementer ask the Developer for
+its name, and add it, for example `--to implementer-alfa`. When this Implementer
+exits before the work is done, the Developer says “Continue issue #42” to another
+one, which takes the issue over with
+`magi-squad issue reassign --as implementer --issue 42`.
 
-It then implements, tests, commits, and pushes from that worktree. It writes the report in the configured issue scratch directory, then runs
+The Implementer then implements, tests, commits, and pushes from that worktree. It writes the report in the configured issue scratch directory, then runs
 from the issue worktree:
 
 ```sh

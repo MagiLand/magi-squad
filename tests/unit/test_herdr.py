@@ -5,25 +5,34 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from tests._support import PROJECT_ROOT, add_src_to_path
+from tests._support import (
+    PROJECT_ROOT, SRC_ROOT, add_src_to_path, longest_directory,
+)
 
 add_src_to_path()
 
 from magi_squad.herdr import (  # noqa: E402
+    CallerUnknownError,
     HerdrClient,
     HerdrError,
     HerdrSessionError,
+    parent_processes,
     request_line,
     result_message,
     reviewer_name,
     stopped_message,
 )
-from magi_squad.initialization import AgentKind, MagiSquadError  # noqa: E402
+from magi_squad.initialization import (  # noqa: E402
+    AgentKind,
+    ImplementerConfiguration,
+    MagiSquadError,
+)
 
 H, B = "a" * 40, "b" * 40
 
@@ -343,6 +352,24 @@ class PaneDirectoryTests(unittest.TestCase):
         self.assertIn("leads to a path that is missing", self.refused(
             f"{self.dangling()}/"))
 
+    def test_directory_with_the_longest_path_is_placed(self) -> None:
+        """REV-15 of PR #269: the text of the paths above it would be longer
+        than the system takes. Many short names need more than one step."""
+        open_before = len(os.listdir("/dev/fd"))
+        for size in (200, 1):
+            for base, expected in ((self.checkout, True),
+                                   (self.other, False)):
+                path = longest_directory(self, base, size)
+                # The right to search a directory is enough, as elsewhere.
+                os.chmod(path, 0o100)
+                with self.subTest(size=size, base=base.name):
+                    with self.assertRaises(OSError) as caught:
+                        os.stat(f"{path}/..")
+                    self.assertEqual(
+                        caught.exception.errno, errno.ENAMETOOLONG)
+                    self.assertIs(self.inside(path), expected)
+        self.assertEqual(len(os.listdir("/dev/fd")), open_before)
+
     def dangling(self) -> Path:
         link = self.root / "nowhere"
         if not link.is_symlink():
@@ -625,9 +652,10 @@ class SessionResolutionTests(unittest.TestCase):
         (self.primary / "sub/directory").mkdir(parents=True)
         self.repository = SimpleNamespace(
             primary=self.primary,
-            configuration=SimpleNamespace(implementer=SimpleNamespace(
-                agent_names=("implementer",), kind=AgentKind.CODEX,
-            )),
+            configuration=SimpleNamespace(
+                implementer=ImplementerConfiguration(
+                    "implementer", AgentKind.CODEX, "developer"),
+            ),
         )
 
     def client(self, *, repository: bool = True) -> HerdrClient:
@@ -694,16 +722,15 @@ class SessionResolutionTests(unittest.TestCase):
                     ["api", "snapshot"],
                 ])
                 self.assertIs(client.session(), session)
-        # One listing and one read per client; nothing else reaches the
-        # other sessions.
+        # One listing of the sessions and one of each session's agents per
+        # client; nothing else reaches the other sessions.
         self.assertEqual(
             self.calls(),
-            [["session", "list", "--json"], ["agent", "get", "implementer"]]
+            [["session", "list", "--json"], ["agent", "list"]]
             * len(variables),
         )
         self.assertEqual(
-            self.calls("idle"),
-            [["agent", "get", "implementer"]] * len(variables),
+            self.calls("idle"), [["agent", "list"]] * len(variables),
         )
 
     def test_name_kind_and_directory_are_each_required(self) -> None:
@@ -711,20 +738,38 @@ class SessionResolutionTests(unittest.TestCase):
         link.symlink_to(self.primary / "sub")
         cycle = self.root / "cycle"
         cycle.symlink_to("cycle")
+        (self.primary / "file").touch()
+        # Another spelling of one directory, where case does not count.
+        shouted = self.root / "REPOSITORY"
+        spellings = [
+            ({"cwd": str(path)}, True) for path in (shouted, shouted / "SUB")
+        ] if shouted.exists() else []
         for implementer, matches in (
             ({}, True),
             ({"cwd": str(self.primary / "sub/directory")}, True),
             ({"cwd": str(self.linked)}, True),
             ({"cwd": str(link / "directory")}, True),
+            ({"cwd": f"{self.linked}/../repository/sub"}, True),
+            ({"name": "implementer-alfa"}, True),
+            ({"name": "implementer-zulu"}, True),
             (False, False),
             ({"name": "other"}, False),
+            ({"name": "implementer-b"}, False),
+            ({"name": "implementer-alfa-1"}, False),
+            ({"name": None}, False),
             ({"kind": "claude"}, False),
+            ({"kind": None}, False),
             ({"cwd": str(self.outside)}, False),
             ({"cwd": str(self.root)}, False),
             ({"cwd": str(self.primary) + "-sibling"}, False),
             ({"cwd": "repository"}, False),
             ({"cwd": str(cycle)}, False),
             ({"cwd": None}, False),
+            # No directory, although the path lies in the checkout.
+            ({"cwd": str(self.primary / "file")}, False),
+            ({"cwd": str(self.primary / "file/below")}, False),
+            ({"cwd": str(self.primary / "absent")}, False),
+            *spellings,
         ):
             with self.subTest(implementer=implementer):
                 self.sessions({"implementer": implementer})
@@ -736,79 +781,150 @@ class SessionResolutionTests(unittest.TestCase):
                 self.assertEqual(
                     str(error),
                     "no running Herdr session holds Implementer"
-                    " 'implementer' (kind 'codex') working in"
-                    f" {self.primary}; sessions examined: fixture",
+                    " 'implementer' or 'implementer-<word>' (kind 'codex')"
+                    f" working in {self.primary}; sessions examined: fixture",
                 )
 
-    def test_several_names_match_through_any_of_them(self) -> None:
-        """#128 part 5: one Implementer that runs there is enough."""
-        self.repository.configuration.implementer.agent_names = ("a", "b")
-        a, b = {"name": "a"}, {"name": "b"}
+    def test_where_an_agent_works(self) -> None:
+        """§8.2: in a checkout, elsewhere, or null where the operating system
+        finds no directory (REV-3 of PR #269)."""
+        for base in (self.primary, self.outside):
+            (base / "file").touch()
+            (base / "loop").symlink_to("loop")
+            (base / "dangling").symlink_to("absent")
+        removed = self.root / "removed"
+        link = self.root / "link"
+        link.symlink_to(self.root)
+
+        def here(cwd: object) -> bool | None:
+            self.sessions({"implementer": {"cwd": str(cwd)}})
+            client = HerdrClient(
+                self.primary, repository=self.repository,
+                executable=PROJECT_ROOT / "tests/fixtures/fake_herdr.py",
+                removed_worktrees=(removed,))
+            (found,) = client.survey()
+            return found.agents[0].here
+
+        unusable = [
+            f"{base}/{path}{end}" for base in (self.primary, self.outside)
+            for path in ("file", "absent", "loop", "dangling")
+            for end in ("", "/", "/.", "/..", "/../sub")]
+        for expected, paths in (
+            (True, (self.primary, self.primary / "sub", self.linked,
+                    f"{self.primary}/sub/..", f"{self.primary}/",
+                    f"{self.outside}/../repository/sub",
+                    link / "repository/sub", f"{link}/linked/.",
+                    # Nothing exists at the removed worktree.
+                    removed, removed / "below", link / "removed/below")),
+            (False, (self.outside, self.root, "/", f"{self.primary}/..",
+                     f"{self.primary}/sub/../../outside", link)),
+            (None, (*unusable, "repository", "", f"{self.root}/removed-2",
+                    f"{removed}/..", f"{removed}/../repository",
+                    f"{self.outside}/absent/../../removed",
+                    f"{self.outside}/file/../../removed",
+                    f"{self.primary}/removed", "/a\0b", "/a\ud800",
+                    "/" + "a" * 5000)),
+        ):
+            for path in paths:
+                with self.subTest(path=str(path)[:200]):
+                    self.assertIs(here(path), expected)
+        for base, expected in ((self.linked, True), (self.outside, False)):
+            with self.subTest("the longest path", base=base.name):
+                self.assertIs(
+                    here(longest_directory(self, base, 200)), expected)
+        # It is no checkout once something exists there again.
+        removed.mkdir()
+        self.assertIs(here(removed), False)
+        self.assertIsNone(here(removed / "below"))
+
+    def test_a_session_matches_through_any_implementer(self) -> None:
+        """#128 part 5 and #254 part 3: one that runs there is enough, and
+        the owner of a pull request must be one that runs."""
+        alfa, bravo = {"name": "implementer-alfa"}, {"name": "implementer-"
+                                                     "bravo"}
         away = {"cwd": str(self.outside)}
-        wanted = f"Implementer 'a' or 'b' (kind 'codex') working in" \
-                 f" {self.primary}"
-        unread = "could not inspect Implementer session: fixture Herdr is" \
-                 " unreachable"
-        for name, ours, runs in (
-            ("both", {"implementers": [a, b]}, ("a", "b")),
-            ("second", {"implementers": [b]}, ("b",)),
-            ("first is elsewhere", {"implementers": [{**a, **away}, b]},
-             ("b",)),
-            ("first has another kind",
-             {"implementers": [{**a, "kind": "claude"}, b]}, ("b",)),
-            ("the first cannot be read",
-             {"implementers": [a, b], "unreadable_agents": ["a"]}, ("b",)),
-            ("the second cannot be read",
-             {"implementers": [a, b], "unreadable_agents": ["b"]}, ("a",)),
+        for name, ours, refused in (
+            ("both", [alfa, bravo], {}),
+            ("another agent", [{"name": "planner"}, {"name": None}, bravo],
+             {"implementer-alfa": ""}),
+            ("elsewhere", [{**alfa, **away}, bravo],
+             {"implementer-alfa": f": it does not work in {self.primary}"}),
+            ("no usable directory", [{**alfa, "cwd": None}, bravo],
+             {"implementer-alfa": ": Herdr reports no usable working"
+              " directory for it"}),
+            ("another kind", [{**alfa, "kind": "claude"}, bravo],
+             {"implementer-alfa": ": it has the kind 'claude', not"
+              " 'codex'"}),
+            ("starting", [{**alfa, "kind": None}, bravo],
+             {"implementer-alfa": ": it is still starting"}),
+            # An owner need not have a name of the present configuration.
+            ("another prefix", [{"name": "former"}, bravo],
+             {"implementer-alfa": ""}),
         ):
             with self.subTest(name):
-                self.sessions({"implementers": []}, ours=ours)
+                self.sessions({"implementers": []},
+                              ours={"implementers": ours})
                 client = self.client()
                 self.assertEqual(client.session().name, "ours")
-                for agent in ("a", "b"):
-                    if agent in runs:
+                for agent in ("implementer-alfa", "implementer-bravo"):
+                    if agent not in refused:
                         client.require_running(agent)
                         continue
-                    with self.assertRaisesRegex(
-                        HerdrError, f"'{agent}' does not run in the Herdr"
-                        " session ours" + (
-                            f": {unread}$" if "unreadable_agents" in ours
-                            else "$")
-                    ):
+                    with self.assertRaises(HerdrError) as raised:
                         client.require_running(agent)
-        self.sessions({"implementers": [a]}, ours={"implementers": [b]})
-        error = self.refusal()
-        self.assertEqual(error.matches, ("fixture", "ours"))
-        self.assertEqual(
-            str(error), f"several running Herdr sessions hold {wanted}:"
-            " fixture, ours; sessions examined: fixture, ours")
-        # One name cannot be read and the other does not match: the session
-        # counts as one that could not be read.
-        self.sessions({"implementers": [{**b, **away}],
-                       "unreadable_agents": ["a"]},
-                      gone={"unreachable": True}, idle={})
-        self.assertEqual(
-            str(self.refusal()),
-            f"no running Herdr session holds {wanted}; sessions examined:"
-            " fixture, gone, idle; sessions that could not be read:"
-            f" fixture ({unread}), gone ({unread})")
+                    self.assertEqual(
+                        str(raised.exception), f"Implementer {agent!r} does"
+                        f" not run in the Herdr session ours{refused[agent]}")
+                self.assertEqual(self.calls("ours"), [["agent", "list"]])
+        client.require_running("former")
 
-    def test_a_record_with_another_name_does_not_match(self) -> None:
-        self.sessions({})
-        client = self.client()
-        original = client._run
+    def test_the_prefix_gives_the_names(self) -> None:
+        names = ImplementerConfiguration(
+            "as-dev", AgentKind.CODEX, "developer").names
+        self.assertEqual(names[:3], ("as-dev", "as-dev-alfa",
+                                     "as-dev-bravo"))
+        self.assertEqual((len(names), len(set(names)), names[-1]),
+                         (27, 27, "as-dev-zulu"))
+        # The longest name that a configuration allows fits Herdr's limit.
+        longest = ImplementerConfiguration(
+            "x" * 23, AgentKind.CODEX, "developer").names
+        self.assertEqual(max(map(len, longest)), 32)
 
-        def run(arguments, **kwargs):
-            result = original(arguments, **kwargs)
-            if arguments[:2] == ("agent", "get"):
-                result.stdout = result.stdout.replace(
-                    '"name": "implementer"', '"name": "renamed"'
-                )
-            return result
-
-        with patch.object(client, "_run", side_effect=run):
-            with self.assertRaises(HerdrSessionError):
-                client.session()
+    def test_a_malformed_agent_listing_cannot_be_read(self) -> None:
+        agent = {"name": "implementer", "agent": "codex",
+                 "cwd": str(self.primary), "agent_status": "idle",
+                 "pane_id": "w1:p1"}
+        for listing, says in (
+            (None, "Herdr agent listing has no agents array"),
+            ({}, "Herdr agent listing has no agents array"),
+            ([None], "Herdr agent listing has an invalid entry"),
+            *(([{**agent, field: value}],
+               f"Herdr agent {field} must be a non-empty string")
+              for field, value in (
+                  ("name", 1), ("name", ""), ("name", "a\0b"),
+                  ("agent", ["codex"]), ("agent", ""), ("pane_id", None),
+                  ("pane_id", ""))),
+            *(([agent, {**agent, "name": "other", "pane_id": "w1:p2",
+                        "agent_status": status}],
+               "Herdr agent listing has an invalid agent_status")
+              for status in (["idle"], "resting", None)),
+            ([agent, {**agent, "name": "other"}],
+             "Herdr agent listing gives one pane_id twice"),
+            ([agent, {**agent, "pane_id": "w1:p2"}],
+             "Herdr agent listing gives one name twice"),
+        ):
+            with self.subTest(listing=listing):
+                self.sessions({"agent_list": listing})
+                self.assertTrue(str(self.refusal()).endswith(
+                    f"sessions that could not be read: fixture ({says})"))
+        self.sessions({"agent_list": [agent], "agent_list_not_utf8": True})
+        self.assertTrue(str(self.refusal()).endswith(
+            "fixture (the output of herdr agent list is not valid UTF-8)"))
+        # What the schema lets an entry leave out.
+        self.sessions({"agent_list": [agent, *(
+            {"agent_status": "unknown", "pane_id": f"w2:p{number}"}
+            for number in (1, 2))]})
+        self.assertEqual(self.client().session().name, "fixture")
 
     def test_sessions_that_are_not_running_are_not_examined(self) -> None:
         self.sessions(
@@ -833,7 +949,7 @@ class SessionResolutionTests(unittest.TestCase):
         self.assertEqual(error.matches, ())
         self.assertTrue(str(error).endswith(
             "; sessions examined: fixture, ours; sessions that could not be"
-            " read: fixture (could not inspect Implementer session: fixture"
+            " read: fixture (herdr agent list failed (unreachable): fixture"
             " Herdr is unreachable)"
         ), str(error))
 
@@ -846,8 +962,9 @@ class SessionResolutionTests(unittest.TestCase):
         self.assertEqual(
             str(error),
             "several running Herdr sessions hold Implementer 'implementer'"
-            f" (kind 'codex') working in {self.primary}: fixture, twin;"
-            " sessions examined: fixture, twin, idle",
+            " or 'implementer-<word>' (kind 'codex') working in"
+            f" {self.primary}: fixture, twin; sessions examined: fixture,"
+            " twin, idle",
         )
 
     def test_refusal_is_remembered_and_blocks_every_call(self) -> None:
@@ -862,7 +979,7 @@ class SessionResolutionTests(unittest.TestCase):
                 call()
         self.assertEqual(
             self.calls(),
-            [["session", "list", "--json"], ["agent", "get", "implementer"]],
+            [["session", "list", "--json"], ["agent", "list"]],
         )
 
     def test_malformed_session_listing_raises(self) -> None:
@@ -901,7 +1018,7 @@ class SessionResolutionTests(unittest.TestCase):
         model = json.loads(self.model.read_text())
         self.assertEqual(model["stray"], [["api", "snapshot"]] * 2)
         self.assertEqual(
-            self.calls("other"), [["agent", "get", "implementer"]]
+            self.calls("other"), [["agent", "list"]]
         )
 
         self.sessions({"ignore_socket_path": True})
@@ -944,8 +1061,8 @@ class SessionResolutionTests(unittest.TestCase):
             self.client().snapshot()
         self.assertEqual(seen, [
             (["session", "list"], None, None, "w1:p1"),
-            (["agent", "get"], None, self.socket("fixture"), "w1:p1"),
-            (["agent", "get"], None, self.socket("ours"), "w1:p1"),
+            (["agent", "list"], None, self.socket("fixture"), "w1:p1"),
+            (["agent", "list"], None, self.socket("ours"), "w1:p1"),
             (["api", "snapshot"], None, self.socket("ours"), "w1:p1"),
         ])
 
@@ -962,3 +1079,111 @@ class SessionResolutionTests(unittest.TestCase):
         self.assertEqual(self.calls()[-1], ["api", "snapshot"])
         with self.assertRaisesRegex(HerdrError, "no repository"):
             client.session()
+
+    def test_the_caller_is_the_agent_of_the_nearest_shell(self) -> None:
+        """#254 part 5, without any inherited Herdr variable."""
+        me, parent = os.getpid(), os.getppid()
+        outer = {"name": "implementer", "pane": "p1"}
+        inner = {"name": "implementer-alfa", "pane": "p1"}
+        other = {"name": None, "pane": "p2"}
+        cannot = "cannot show which Herdr pane is the caller's: "
+        none = cannot + "no agent's pane has a shell among the parent" \
+            " processes of this command"
+        for name, sessions, found in (
+            ("one", {"a": ([outer, other], {"p1": me, "p2": 1 << 30})},
+             ("a", "implementer")),
+            # The pane IDs of two sessions can be the same.
+            ("nested", {"a": ([outer], {"p1": parent}),
+                        "b": ([inner], {"p1": me})},
+             ("b", "implementer-alfa")),
+            ("nested, listed the other way round",
+             {"a": ([inner], {"p1": me}), "b": ([outer], {"p1": parent})},
+             ("a", "implementer-alfa")),
+            ("no name", {"a": ([outer, other], {"p1": 1 << 30, "p2": me})},
+             ("a", None)),
+            ("another pane cannot be read",
+             {"a": ([outer, other], {"p1": me, "p2": None})},
+             ("a", "implementer")),
+            ("no agent", {"a": ([], {"p1": me})}, none),
+            ("no pane fits",
+             {"a": ([outer, other], {"p1": 1 << 30, "p2": None}),
+              "b": None},
+             none + "; could not be read: session b (herdr agent list failed"
+             " (unreachable): fixture Herdr is unreachable), pane p2 of"
+             " session a (Herdr reports no shell process for the pane)"),
+        ):
+            with self.subTest(name):
+                self.sessions({"implementer": False}, **{
+                    session: {"unreachable": True} if given is None else {
+                        "implementers": given[0], "shells": given[1]}
+                    for session, given in sessions.items()})
+                # The CLI runs in a child of this process; here the caller
+                # is this process, so its own ID stands for its parent's.
+                with patch("magi_squad.herdr.parent_processes",
+                           return_value=[me, parent, 1]):
+                    if isinstance(found, tuple):
+                        session, agent = self.client().caller()
+                        self.assertEqual((session.name, agent.name), found)
+                        continue
+                    with self.assertRaises(CallerUnknownError) as raised:
+                        self.client().caller()
+                self.assertEqual(str(raised.exception), found)
+        self.sessions({"session_list_failure": True})
+        with self.assertRaisesRegex(
+            CallerUnknownError, cannot + "herdr session list failed"
+        ):
+            self.client().caller()
+
+
+class ParentProcessTests(unittest.TestCase):
+    def test_the_parents_of_this_process_the_nearest_first(self) -> None:
+        found = parent_processes()
+        self.assertEqual(found[0], os.getppid())
+        self.assertNotIn(os.getpid(), found)
+        self.assertEqual(len(found), len(set(found)))
+        # A child has this process and then the same parents.
+        child = subprocess.run(
+            [sys.executable, "-c", "from magi_squad.herdr import"
+             " parent_processes; print(*parent_processes())"],
+            env={**os.environ, "PYTHONPATH": str(SRC_ROOT)}, text=True,
+            capture_output=True, check=True, shell=False, timeout=30,
+        ).stdout.split()
+        self.assertEqual(list(map(int, child)), [os.getpid(), *found])
+
+    def test_a_table_that_cannot_be_read_is_no_answer(self) -> None:
+        me = os.getpid()
+        for name, result, says in (
+            ("refused", (1, "", "ps: Operation not permitted\n"),
+             "ps: Operation not permitted"),
+            ("malformed", (0, f"{me} 7 8\n", ""), ""),
+            ("not a number", (0, f"{me} x\n", ""), ""),
+            ("without this process", (0, "1 0\n", ""),
+             "ps does not list this command"),
+            ("absent", FileNotFoundError("no ps"), "no ps"),
+            ("late", subprocess.TimeoutExpired("ps", 10), "timed out"),
+        ):
+            effect = (
+                result if isinstance(result, Exception)
+                else [subprocess.CompletedProcess(["ps"], *result)]
+            )
+            with self.subTest(name), patch(
+                "magi_squad.herdr.subprocess.run", side_effect=effect,
+            ), self.assertRaisesRegex(
+                CallerUnknownError, "the parent processes of this command"
+                f" cannot be read: .*{says}"
+            ):
+                parent_processes()
+
+    def test_a_chain_ends_where_the_table_does(self) -> None:
+        me = os.getpid()
+        for table, found in (
+            (f"{me} 5\n5 4\n4 1\n1 0\n", [5, 4, 1]),
+            (f"  {me}     5\n", [5]),
+            (f"{me} 5\n5 4\n4 5\n", [5, 4]),
+        ):
+            with self.subTest(table=table), patch(
+                "magi_squad.herdr.subprocess.run",
+                return_value=subprocess.CompletedProcess(
+                    ["ps"], 0, table, ""),
+            ):
+                self.assertEqual(parent_processes(), found)

@@ -2,18 +2,24 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable, Iterator
+import contextlib
 from dataclasses import dataclass
+import errno
 import json
 import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 
 from .initialization import (
     AgentKind,
+    ImplementerConfiguration,
     MagiSquadError,
     Repository,
+    RetainedError,
     decode_json,
     list_worktrees,
 )
@@ -40,6 +46,10 @@ class HerdrSessionError(HerdrError):
         self.matches = matches
 
 
+class CallerUnknownError(HerdrError):
+    """Nothing shows which Herdr pane the calling process is in (#254)."""
+
+
 # Herdr chooses its session from these; the adapter never inherits them when
 # it addresses the Implementer's session (§8.2).
 SESSION_VARIABLES = ("HERDR_SESSION", "HERDR_SOCKET_PATH")
@@ -50,6 +60,9 @@ REVIEW_DELIVERY = {
 }
 AGENT_NAME = r"[a-z][a-z0-9_-]{0,31}"
 AGENT_STATES = {"idle", "working", "blocked", "done", "unknown"}
+PS_TIMEOUT_SECONDS = 10
+# How long a start is tried again while Herdr says that the pane is busy.
+SHELL_READY_TIMEOUT_SECONDS = 5.0
 
 
 def reviewer_name(pr: int, head: str) -> str:
@@ -141,6 +154,39 @@ class HerdrSession:
     socket_path: str
 
 
+@dataclass(frozen=True)
+class HerdrAgent:
+    """One live agent, as ``herdr agent list`` gave it."""
+
+    # Null for an agent that nobody named.
+    name: str | None
+    # Null while the agent is starting (spec §3.4, #254).
+    kind: str | None
+    status: str
+    pane: str
+    # Whether it works in this repository; null: its working directory is
+    # not usable, so nobody can tell.
+    here: bool | None
+
+    @property
+    def state(self) -> str:
+        """The agent's state in the words of an error."""
+        return "starting" if self.kind is None else self.status
+
+
+@dataclass(frozen=True)
+class SessionAgents:
+    """The agents of one running session, from a single listing."""
+
+    session: HerdrSession
+    agents: tuple[HerdrAgent, ...]
+    # Why the session could not be read; null when it was.
+    unread: str | None = None
+
+    def named(self, name: str) -> HerdrAgent | None:
+        return next((a for a in self.agents if a.name == name), None)
+
+
 class HerdrClient:
     """Small adapter for the exact Herdr surface Magi Squad needs.
 
@@ -151,6 +197,7 @@ class HerdrClient:
 
     _REQUIRED_METHODS = {
         "agent.get": "AgentTarget",
+        "agent.list": "EmptyParams",
         "agent.prompt": "AgentPromptParams",
         "agent.start": "AgentStartParams",
         "worktree.open": "WorktreeOpenParams",
@@ -158,15 +205,18 @@ class HerdrClient:
         "workspace.get": "WorkspaceTarget",
         "workspace.close": "WorkspaceCloseParams",
         "session.snapshot": "EmptyParams",
+        "pane.process_info": "PaneProcessInfoParams",
     }
     _REQUIRED_RESULTS = {
         "agent_info",
+        "agent_list",
         "agent_prompted",
         "agent_started",
         "session_snapshot",
         "worktree_opened",
         "worktree_removed",
         "workspace_info",
+        "pane_process_info",
         "ok",
     }
     _REQUIRED_PARAMETER_FIELDS = {
@@ -178,12 +228,15 @@ class HerdrClient:
         "WorkspaceTarget": {"workspace_id"},
         "WorkspaceCloseParams": {"workspace_id"},
         "EmptyParams": set(),
+        "PaneProcessInfoParams": {"pane_id"},
     }
     _HELP_CHECKS = (
         (("agent", "--help"), ("start", "prompt", "get")),
         (("agent", "start", "--help"), ("--kind", "--pane")),
         (("agent", "prompt", "--help"), ()),
         (("agent", "get", "--help"), ()),
+        (("agent", "list", "--help"), ()),
+        (("pane", "process-info", "--help"), ("--pane",)),
         (("worktree", "--help"), ("open", "remove")),
         (
             ("worktree", "open", "--help"),
@@ -214,17 +267,17 @@ class HerdrClient:
         # Without a repository the inherited session is used; only the
         # doctor's fallback and the adapter's own tests rely on that.
         self._repository = repository
-        self._session: HerdrSession | HerdrError | None = None
-        # The configured names that run in the resolved session, and why a
-        # name could not be read there (#128).
-        self._running: tuple[str, ...] = ()
-        self._unread: dict[str, str] = {}
+        self._session: SessionAgents | HerdrError | None = None
+        self._survey: tuple[SessionAgents, ...] | HerdrError | None = None
 
     def session(self) -> HerdrSession:
         """Find the Implementers' session once; later calls reuse the result.
 
         A refusal is remembered too, so one command never searches twice.
         """
+        return self._resolved().session
+
+    def _resolved(self) -> SessionAgents:
         if self._repository is None:
             raise HerdrError("this Herdr client has no repository to resolve")
         if self._session is None:
@@ -236,16 +289,133 @@ class HerdrClient:
             raise self._session
         return self._session
 
+    def survey(self) -> tuple[SessionAgents, ...]:
+        """Every running session with its agents, each listed once.
+
+        Later calls reuse the answer, a failed session listing included. No
+        call here depends on the Implementers' session, so a command can use
+        it when no Implementer runs (§8.2, #254).
+        """
+        if self._survey is None:
+            try:
+                if self._repository is None:
+                    raise HerdrError("this Herdr client has no repository")
+                checkouts = tuple(
+                    w.root for w in list_worktrees(self._repository.primary)
+                )
+                self._survey = tuple(
+                    self._list_agents(session, checkouts)
+                    for session in self.sessions() if session.running
+                )
+            except HerdrError as error:
+                self._survey = error
+        if isinstance(self._survey, HerdrError):
+            raise self._survey
+        return self._survey
+
+    def _list_agents(
+        self, session: HerdrSession, checkouts: tuple[Path, ...],
+    ) -> SessionAgents:
+        """The agents of a session, or why it could not be read. An entry
+        that is malformed makes the whole listing so: it could hide an owner
+        or invent one."""
+        try:
+            result = self._response_result(
+                self._run(
+                    ("agent", "list"), socket_path=session.socket_path,
+                    strict=True,
+                ),
+                expected_type="agent_list",
+            )
+            values = result.get("agents")
+            if not isinstance(values, list):
+                raise HerdrError("Herdr agent listing has no agents array")
+            agents = tuple(
+                _listed_agent(value, checkouts, self._removed_worktrees)
+                for value in values
+            )
+            for field, given in (
+                ("name", [a.name for a in agents if a.name is not None]),
+                ("pane_id", [a.pane for a in agents]),
+            ):
+                if len(set(given)) != len(given):
+                    raise HerdrError(
+                        f"Herdr agent listing gives one {field} twice")
+            return SessionAgents(session, agents)
+        except HerdrError as error:
+            return SessionAgents(session, (), format_herdr_error(str(error)))
+
+    def caller(self) -> tuple[HerdrSession, HerdrAgent]:
+        """The agent in whose pane this process runs (§8.2, #254).
+
+        That is the pane whose shell is among the parents of this process,
+        and the nearest one when a Herdr session was started inside a pane
+        of another. No inherited Herdr variable is read: a harness can hand
+        a command the variables of another pane.
+        """
+        parents = parent_processes()
+        try:
+            survey = self.survey()
+        except HerdrError as error:
+            raise CallerUnknownError(
+                f"cannot show which Herdr pane is the caller's: {error}"
+            ) from None
+        unread = [
+            f"session {found.session.name} ({found.unread})"
+            for found in survey if found.unread is not None
+        ]
+        fits = []
+        for found in survey:
+            for agent in found.agents:
+                try:
+                    shell = self.pane_shell(found.session, agent.pane)
+                except HerdrError as error:
+                    unread.append(
+                        f"pane {agent.pane} of session {found.session.name}"
+                        f" ({format_herdr_error(str(error))})"
+                    )
+                    continue
+                if shell in parents:
+                    fits.append((parents.index(shell), found.session, agent))
+        if not fits:
+            raise CallerUnknownError(
+                "cannot show which Herdr pane is the caller's: no agent's"
+                " pane has a shell among the parent processes of this command"
+                + ("; could not be read: " + ", ".join(unread)
+                   if unread else "")
+            )
+        _, session, agent = min(fits, key=lambda fit: fit[0])
+        return session, agent
+
+    def pane_shell(self, session: HerdrSession, pane: str) -> int:
+        """The process ID of a pane's shell, which Herdr need not know."""
+        result = self._response_result(
+            self._run(
+                ("pane", "process-info", "--pane", pane),
+                socket_path=session.socket_path,
+            ),
+            expected_type="pane_process_info",
+        )
+        info = result.get("process_info")
+        shell = info.get("shell_pid") if isinstance(info, dict) else None
+        if type(shell) is not int or shell < 1:
+            raise HerdrError("Herdr reports no shell process for the pane")
+        return shell
+
     def require_running(self, name: str) -> None:
-        """Refuse unless this configured Implementer runs in the resolved
-        session, as the search for that session read it (#128)."""
-        session = self.session()
-        if name in self._running:
+        """Refuse unless the agent of this name works in this repository
+        with the Implementers' kind, in the resolved session, as the search
+        for that session read it. The name need not be one of the present
+        configuration (§5.2, #254)."""
+        found = self._resolved()
+        agent = found.named(name)
+        reason = None if agent is None else not_running(
+            agent, self._repository)
+        if agent is not None and reason is None:
             return
-        detail = self._unread.get(name)
         raise HerdrError(
             f"Implementer {name!r} does not run in the Herdr session"
-            f" {session.name}" + (f": {detail}" if detail else "")
+            f" {found.session.name}" + (f": {reason}" if reason else "")
         )
 
     def use_inherited_session(self) -> None:
@@ -281,57 +451,34 @@ class HerdrClient:
             ))
         return tuple(sessions)
 
-    def _resolve_session(self, repository: Repository) -> HerdrSession:
+    def _resolve_session(self, repository: Repository) -> SessionAgents:
         """The one running session in which an Implementer runs (§8.2)."""
         implementer = repository.configuration.implementer
-        names = implementer.agent_names
-        examined: list[str] = []
-        unreadable: list[str] = []
-        matches: list[HerdrSession] = []
-        roots = self._checkouts(repository)
-        for session in self.sessions():
-            if not session.running:
-                continue
-            examined.append(session.name)
-            running = []
-            unread = {}
-            for name in names:
-                try:
-                    agent = self._get_agent(
-                        name, role="Implementer",
-                        socket_path=session.socket_path,
-                    )
-                except HerdrError as error:
-                    unread[name] = format_herdr_error(str(error))
-                    continue
-                if (
-                    agent is not None
-                    and agent.get("name") == name
-                    and agent.get("agent") == implementer.kind.value
-                    and _is_inside(agent.get("cwd"), roots)
-                ):
-                    running.append(name)
-            if running:
-                matches.append(session)
-                self._running, self._unread = tuple(running), unread
-            elif unread:
-                # A server that cannot be reached fails each read alike.
-                reasons = dict.fromkeys(unread.values())
-                unreadable.append(f"{session.name} ({'; '.join(reasons)})")
+        survey = self.survey()
+        examined = [found.session.name for found in survey]
+        unreadable = [
+            f"{found.session.name} ({found.unread})" for found in survey
+            if found.unread is not None
+        ]
+        matches = [
+            found for found in survey
+            if any(runs(agent, implementer) for agent in found.agents)
+        ]
         if len(matches) == 1:
             return matches[0]
         wanted = (
-            f"Implementer {' or '.join(map(repr, names))} (kind"
+            f"Implementer {implementer.agent_name!r} or"
+            f" '{implementer.agent_name}-<word>' (kind"
             f" {implementer.kind.value!r}) working in {repository.primary}"
         )
         detail = "; sessions examined: " + (", ".join(examined) or "none")
         if matches:
-            found = tuple(session.name for session in matches)
+            names = tuple(found.session.name for found in matches)
             raise HerdrSessionError(
                 f"several running Herdr sessions hold {wanted}: "
-                + ", ".join(found)
+                + ", ".join(names)
                 + detail,
-                found,
+                names,
             )
         if unreadable:
             detail += "; sessions that could not be read: " + ", ".join(
@@ -340,19 +487,6 @@ class HerdrClient:
         raise HerdrSessionError(
             f"no running Herdr session holds {wanted}{detail}", ()
         )
-
-    def _checkouts(self, repository: Repository) -> list[Path]:
-        """Where an Implementer of this repository may work (§8.2)."""
-        return [
-            *(w.root for w in list_worktrees(repository.primary)),
-            *self._removed_worktrees,
-        ]
-
-    def works_in(
-        self, repository: Repository, agent: dict[str, object],
-    ) -> bool:
-        """Whether an agent's directory lies in one of the checkouts."""
-        return _is_inside(agent.get("cwd"), self._checkouts(repository))
 
     def _verify_session_addressing(self) -> None:
         """Prove that Herdr offers the listing and honours the socket path."""
@@ -669,9 +803,13 @@ class HerdrClient:
         )
 
     def start_agent(
-        self, name: str, kind: AgentKind, pane: str, args: tuple[str, ...]
+        self, name: str, kind: AgentKind, pane: str, args: tuple[str, ...],
+        *, session: HerdrSession | None = None,
     ) -> dict:
-        """Start an interactive agent; leave blocked sessions running."""
+        """Start an interactive agent; leave blocked sessions running.
+
+        Without ``session`` the pane is one of the Implementers' session.
+        """
         arguments = (
             "agent",
             "start",
@@ -684,7 +822,11 @@ class HerdrClient:
         if args:
             arguments += ("--", *args)
         return self._response_result(
-            self._run(arguments), expected_type="agent_started"
+            self._run(
+                arguments,
+                socket_path=None if session is None else session.socket_path,
+            ),
+            expected_type="agent_started",
         )
 
     def prompt(self, name: str, message: str) -> None:
@@ -745,17 +887,9 @@ class HerdrClient:
         return resolved
 
     def _get_agent(
-        self,
-        agent_name: str,
-        *,
-        role: str = "Reviewer",
-        socket_path: str | None = None,
+        self, agent_name: str, *, role: str = "Reviewer",
     ) -> dict[str, object] | None:
-        result = self._run(
-            ("agent", "get", agent_name),
-            allow_failure=True,
-            socket_path=socket_path,
-        )
+        result = self._run(("agent", "get", agent_name), allow_failure=True)
         if result.returncode != 0:
             error = _decode_error_response(result.stderr or result.stdout)
             if error is not None and error[0] == "agent_not_found":
@@ -798,7 +932,10 @@ class HerdrClient:
         *,
         allow_failure: bool = False,
         socket_path: str | None = None,
+        strict: bool = False,
     ) -> subprocess.CompletedProcess[str]:
+        """Run Herdr. ``strict`` refuses output that is not valid UTF-8,
+        which is otherwise read with replacement characters."""
         executable = self._resolve_executable()
         environment = None
         listing = arguments[:2] == ("session", "list")
@@ -825,7 +962,7 @@ class HerdrClient:
                 shell=False,
                 text=True,
                 encoding="utf-8",
-                errors="replace",
+                errors="strict" if strict else "replace",
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=self._timeout_seconds,
@@ -833,6 +970,10 @@ class HerdrClient:
         except subprocess.TimeoutExpired as error:
             command = " ".join(("herdr", *arguments))
             raise HerdrError(f"{command} timed out") from error
+        except UnicodeDecodeError as error:
+            command = " ".join(("herdr", *arguments))
+            raise HerdrError(
+                f"the output of {command} is not valid UTF-8") from error
         except OSError as error:
             raise HerdrError(f"could not run Herdr: {error}") from error
         if result.returncode != 0 and not allow_failure:
@@ -898,15 +1039,224 @@ def _process_detail(process: subprocess.CompletedProcess[str]) -> str:
     )
 
 
-def _is_inside(cwd: object, roots: list[Path]) -> bool:
-    """Whether an agent's directory is in, or below, one of the checkouts."""
-    if not isinstance(cwd, str) or not Path(cwd).is_absolute():
-        return False
+def runs(agent: HerdrAgent, implementer: ImplementerConfiguration) -> bool:
+    """Whether an Implementer *runs* as this agent (spec §3.4, #254)."""
+    return (
+        agent.name in implementer.names
+        and agent.kind == implementer.kind.value
+        and agent.here is True
+    )
+
+
+def not_running(agent: HerdrAgent, repository: Repository) -> str | None:
+    """Why an agent is no Implementer that runs, whatever its name is;
+    null when only the name could stand against it."""
+    kind = repository.configuration.implementer.kind.value
+    if agent.kind is None:
+        return "it is still starting"
+    if agent.kind != kind:
+        return f"it has the kind {agent.kind!r}, not {kind!r}"
+    if agent.here is None:
+        return "Herdr reports no usable working directory for it"
+    if not agent.here:
+        return f"it does not work in {repository.primary}"
+    return None
+
+
+def _listed_agent(
+    value: object, checkouts: tuple[Path, ...],
+    removed: tuple[Path, ...],
+) -> HerdrAgent:
+    """One entry, which Herdr's schema lets have no name, no kind while the
+    agent starts, and no working directory, but always a state and a pane."""
+    if not isinstance(value, dict):
+        raise HerdrError("Herdr agent listing has an invalid entry")
+    status = value.get("agent_status")
+    if not isinstance(status, str) or status not in AGENT_STATES:
+        raise HerdrError("Herdr agent listing has an invalid agent_status")
+    return HerdrAgent(
+        *(
+            None if value.get(field) is None
+            else _required_text(value[field], f"Herdr agent {field}")
+            for field in ("name", "agent")
+        ),
+        status,
+        _required_text(value.get("pane_id"), "Herdr agent pane_id"),
+        _is_inside(value.get("cwd"), checkouts, removed),
+    )
+
+
+def placed_directory(path: str) -> tuple[os.stat_result, str, tuple[str, ...]]:
+    """Where a directory is, as the operating system reads its spelling.
+
+    Returns the identity of the deepest directory on ``path`` that exists,
+    the spelling that names it, and the names below it that do not exist.
+    Every question is put to the operating system on the spelling as
+    reported; no path is resolved or normalized here, because a reading
+    worked out in this process can skip what the system would refuse and
+    end somewhere else.
+
+    Only a final name is ever set aside, and only when the system reports
+    that name itself as absent: the directory that would hold it is then
+    the spelling without it. Everything else raises: any other error, a
+    path that exists and is not a directory, a symbolic link that leads to
+    a missing path, and ``.`` or ``..`` below a missing name (#175).
+    """
+    spelling = path
+    absent: list[str] = []
+    while True:
+        try:
+            status = os.stat(spelling)
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISDIR(status.st_mode):
+                raise ValueError(f"{spelling} is not a directory")
+            return status, spelling, tuple(reversed(absent))
+        # A trailing separator would make the system follow a final link.
+        entry = spelling.rstrip("/")
+        above, name = os.path.split(entry)
+        if name in ("", ".", ".."):
+            raise ValueError(f"{spelling} is below a path that is missing")
+        try:
+            os.lstat(entry)
+        except FileNotFoundError:
+            absent.append(name)
+            spelling = above
+        else:
+            raise ValueError(f"{entry} leads to a path that is missing")
+
+
+def _directories_above(spelling: str) -> Iterator[os.stat_result]:
+    """The directories above one, nearest first and without an end, because
+    the root is its own parent.
+
+    They are read as ``<spelling>/..``, ``<spelling>/../..`` and so on. When
+    the system refuses that text only for its length, the reading goes on
+    from the last directory itself, which is opened for that with no more
+    than the right to search it (REV-15 of PR #269).
+    """
+    search = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+    handle: int | None = None
     try:
-        resolved = Path(cwd).resolve()
-    except (OSError, RuntimeError):
-        return False
-    return any(root == resolved or root in resolved.parents for root in roots)
+        while True:
+            try:
+                above = os.stat(f"{spelling}/..", dir_fd=handle)
+            except OSError as error:
+                if error.errno != errno.ENAMETOOLONG:
+                    raise
+                reached = os.open(
+                    spelling, search | os.O_DIRECTORY, dir_fd=handle)
+                if handle is not None:
+                    os.close(handle)
+                handle, spelling = reached, "."
+                continue
+            spelling = f"{spelling}/.."
+            yield above
+    finally:
+        if handle is not None:
+            os.close(handle)
+
+
+def directory_in_checkout(
+    path: str, label: str,
+    checkout: tuple[os.stat_result, str, tuple[str, ...]],
+) -> bool:
+    """Whether a directory that Herdr reports is the checkout or lies below
+    it; a directory that cannot be placed keeps every resource.
+
+    ``checkout`` is the checkout's own place from placed_directory(). The
+    directory is inside when it, or a directory above it, is the same
+    directory as the checkout. The directories above it are read from the
+    operating system (_directories_above) until the root answers for its
+    own parent, so neither a symbolic link, a ``..`` nor another letter
+    case in the spelling is interpreted here.
+    Under a checkout that is gone, the directory is inside when it lies in
+    the same existing directory under the checkout's missing names (#175).
+    """
+    home, _, home_absent = checkout
+    try:
+        current, spelling, absent = placed_directory(path)
+        if home_absent:
+            return os.path.samestat(current, home) and (
+                absent[:len(home_absent)] == home_absent
+            )
+        with contextlib.closing(_directories_above(spelling)) as parents:
+            while not os.path.samestat(current, home):
+                above = next(parents)
+                if os.path.samestat(above, current):
+                    return False
+                current = above
+        return True
+    except (OSError, ValueError) as error:
+        raise RetainedError(
+            f"cannot resolve {label} {path}: {error}"
+        ) from None
+
+
+def _places(
+    paths: Iterable[Path],
+) -> list[tuple[os.stat_result, str, tuple[str, ...]]]:
+    """The place of each directory, leaving out one that cannot be read."""
+    found = []
+    for path in paths:
+        with contextlib.suppress(OSError, ValueError):
+            found.append(placed_directory(str(path)))
+    return found
+
+
+def _is_inside(
+    cwd: object, checkouts: tuple[Path, ...], removed: tuple[Path, ...],
+) -> bool | None:
+    """Whether an agent's directory is, or is below, one of the checkouts;
+    null when it is not a usable directory (§8.2). One that does not exist
+    is usable only in a removed worktree, while nothing exists there."""
+    if not isinstance(cwd, str) or not os.path.isabs(cwd):
+        return None
+    try:
+        absent = placed_directory(cwd)[2]
+        inside = any(
+            directory_in_checkout(cwd, "the working directory", place)
+            for place in _places(removed if absent else checkouts)
+            if place[2] or not absent
+        )
+    except (OSError, ValueError, RetainedError):
+        return None
+    return inside or (None if absent else False)
+
+
+def parent_processes() -> list[int]:
+    """The process IDs of this process's parents, the nearest first.
+
+    ``ps`` is the one way that macOS and Linux share.
+    """
+    unread = "cannot show which Herdr pane is the caller's: the parent" \
+        " processes of this command cannot be read"
+    try:
+        result = subprocess.run(
+            ["ps", "-A", "-o", "pid=", "-o", "ppid="],
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", shell=False, timeout=PS_TIMEOUT_SECONDS,
+        )
+        if result.returncode:
+            raise ValueError(format_herdr_error(_process_detail(result)))
+        table = {
+            int(pid): int(parent)
+            for pid, parent in map(str.split, result.stdout.splitlines())
+        }
+        # This process is listed too, so a table without it is not complete.
+        parent = table[os.getpid()]
+    except (OSError, subprocess.TimeoutExpired, ValueError) as error:
+        raise CallerUnknownError(f"{unread}: {error}") from None
+    except KeyError:
+        raise CallerUnknownError(
+            f"{unread}: ps does not list this command"
+        ) from None
+    found: list[int] = []
+    while parent > 0 and parent not in found:
+        found.append(parent)
+        parent = table.get(parent, 0)
+    return found
 
 
 def _required_text(value: object, label: str) -> str:

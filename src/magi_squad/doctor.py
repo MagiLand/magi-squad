@@ -11,8 +11,9 @@ from typing import Callable, Iterator
 
 from . import events
 from .forge import Forge, PullRequest, make_forge
-from .herdr import HerdrClient, HerdrError, HerdrSessionError
+from .herdr import HerdrClient, HerdrError, HerdrSessionError, runs
 from .initialization import (
+    ImplementerConfiguration,
     MagiSquadError,
     LOCAL_EXCLUDE_PATTERNS,
     Repository,
@@ -236,6 +237,51 @@ def orphan_diagnostics(
     return diagnostics
 
 
+def implementer_diagnostics(
+    implementer: ImplementerConfiguration, client: HerdrClient,
+) -> list[Diagnostic]:
+    """One row for each agent of this repository that has an Implementer
+    name, from the search for the Implementers' session (§10.3, #254).
+
+    What the search returned decides, never the words of an error: a read
+    that failed is not an absent agent (REV-14 of #252).
+    """
+    def row(severity: str, detail: str) -> Diagnostic:
+        return Diagnostic("Implementer identity", severity, detail)
+
+    try:
+        survey = client.survey()
+    except HerdrError as error:
+        return [row("fail", f"the Herdr sessions could not be read: {error}")]
+    found = sorted((
+        (implementer.names.index(agent.name), agents.session.name, agent)
+        for agents in survey for agent in agents.agents
+        if agent.name in implementer.names and agent.here
+    ), key=lambda entry: entry[:2])
+    rows = []
+    for _, session, agent in found:
+        where = f"{agent.name} in the Herdr session {session}"
+        if runs(agent, implementer):
+            rows.append(row("pass", where))
+        elif agent.kind is None:
+            rows.append(row("warn", f"{where} is still starting"))
+        else:
+            rows.append(row("fail", (
+                f"{where} has the kind {agent.kind!r}, not"
+                f" {implementer.kind.value!r}"
+            )))
+    unread = [
+        f"{agents.session.name} ({agents.unread})" for agents in survey
+        if agents.unread is not None
+    ]
+    if not rows and unread:
+        rows.append(row("fail", (
+            "no Implementer was found, and these Herdr sessions could not be"
+            f" read: {', '.join(unread)}"
+        )))
+    return rows or [row("warn", "no Implementer runs")]
+
+
 def diagnose(
     start: Path,
     *,
@@ -417,31 +463,12 @@ def diagnose(
         "Herdr Implementer discovery and integration",
         lambda: discovery("Implementer"),
     )
-    names = config.implementer.agent_names
-    for name in names:
-        if not herdr_ok:
-            add("Implementer identity", "warn",
-                f"Implementer {name!r} was not checked, because a Herdr"
-                " discovery failed")
-            continue
-        try:
-            agent = client.inspect_agent(
-                name, config.implementer.kind, role="Implementer"
-            )
-            # Another Implementer may have matched the session, so this
-            # agent can belong to another repository (§8.2, #128).
-            if len(names) > 1 and not client.works_in(repository, agent):
-                add("Implementer identity", "warn",
-                    f"Implementer {name!r} does not work in"
-                    f" {repository.primary}")
-            else:
-                add("Implementer identity", "pass", name)
-        except MagiSquadError as error:
-            severity = "warn" if "is not available" in str(error) else "fail"
-            text = str(error)
-            if repr(name) not in text:
-                text = f"Implementer {name!r}: {text}"
-            add("Implementer identity", severity, text)
+    if herdr_ok:
+        for diagnostic in implementer_diagnostics(config.implementer, client):
+            add(diagnostic.check, diagnostic.severity, diagnostic.detail)
+    else:
+        add("Implementer identity", "warn", "the Implementers were not"
+            " checked, because a Herdr discovery failed")
 
     home = Path.home()
     for name in SKILL_NAMES:
