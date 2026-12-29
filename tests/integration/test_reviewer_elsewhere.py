@@ -348,6 +348,12 @@ class ReuseTests(CheckoutTestCase):
         model["panes"][0].update(agent=None, agent_status="unknown")
         self.f.save_herdr(model)
 
+    def test_a_refusal_with_the_right_label_names_no_other(self) -> None:
+        self.launch()
+        self.f.herdr_settings(workspace_get_failure=True)
+        self.assertIn("fixture workspace get failed; resources retained",
+                      self.close(expected=3)["error"])
+
     def test_an_adoption_refuses_with_the_message_as_before(self) -> None:
         self.launch()
         model = self.f.herdr_model()

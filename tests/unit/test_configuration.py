@@ -14,12 +14,14 @@ from magi_squad.initialization import (
     Configuration,
     ConfigurationError,
     Repository,
+    RetainedError,
     Worktree,
     atomic_config,
     decode_json,
     initialize_repository,
     lies_inside,
     list_worktrees,
+    refuse_inner_worktrees,
     remote_coordinates,
     validate_roots,
 )
@@ -527,3 +529,11 @@ class LiesInsideTests(unittest.TestCase):
             self.assertEqual(listed[1].head, listed[0].head)
             self.assertEqual(listed[0].root, repo.resolve())
             self.assertTrue(listed[0].branch.startswith("refs/heads/"))
+            with (
+                patch("magi_squad.initialization.lies_inside",
+                      side_effect=lambda tree, _: os.fsencode(tree) == path),
+                self.assertRaises(RetainedError) as refused,
+            ):
+                refuse_inner_worktrees(repo, repo)
+            self.assertIn(r'"/no\rwhere/a\udcffb/tree"',
+                          str(refused.exception))
