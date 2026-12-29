@@ -12,7 +12,9 @@ from unittest.mock import patch
 from magi_squad.anchors import path_check
 from magi_squad.events import OUTCOME_FIELDS
 from tests._support import PROJECT_ROOT
-from tests.forge_support import ForgeFixture, ForgejoFixture, finding
+from tests.forge_support import (
+    ForgeFixture, ForgejoFixture, finding, with_the_search_of_254,
+)
 from tests.integration.test_events import (
     forge_calls, read_events, wrap_git, without_commits,
 )
@@ -625,6 +627,9 @@ class ReviewPostContract:
         expected["outputs"]["status --pr"]["budget"].update(
             extension_step=shape(3),
             automatic_extension_available=shape(True))
+        # #254 changed how the Implementers' session is searched.
+        forge, herdr = expected["calls"]
+        expected["calls"] = [forge, with_the_search_of_254(herdr)]
         self.assertEqual(result, expected)
 
     def test_no_event_holds_a_path_a_pattern_or_the_hold_text(self) -> None:

@@ -1,5 +1,6 @@
-"""The Implementer that owns an issue or a pull request, and the two commands
-that set it: ``issue start`` and ``issue reassign`` (spec §5.2, #128)."""
+"""The Implementer that owns an issue or a pull request, and the commands
+that set or show it: ``issue start``, ``issue reassign``, and ``implementer
+name`` (spec §5.2, #128, #254)."""
 
 from __future__ import annotations
 
@@ -7,6 +8,13 @@ from pathlib import Path
 from typing import TypedDict
 
 from .forge import Forge
+from .herdr import (
+    CallerUnknownError,
+    HerdrAgent,
+    HerdrClient,
+    HerdrSession,
+    runs,
+)
 from .initialization import (
     GateError,
     MagiSquadError,
@@ -38,8 +46,10 @@ class UnfinishedIssue(TypedDict):
     worktree: str
 
 
-def configured_names(repository: Repository) -> tuple[str, ...]:
-    return repository.configuration.implementer.agent_names
+class OwnedIssue(UnfinishedIssue):
+    """An unfinished issue together with the Implementer that owns it."""
+
+    implementer: str
 
 
 def issue_worktree(repository: Repository, issue: int) -> Path:
@@ -56,57 +66,46 @@ def registered_worktree(
     )
 
 
-def reassign_command(issue: int, name: str = "<name>") -> str:
-    return (
-        f"magi-squad issue reassign --as implementer --issue {issue}"
-        f" --to {name}"
-    )
+def reassign_command(issue: int, name: str | None = None) -> str:
+    """The command that gives an issue another owner: the caller, or the
+    Implementer ``name`` where the error that shows it knows the name."""
+    command = f"magi-squad issue reassign --as implementer --issue {issue}"
+    return command if name is None else f"{command} --to {name}"
 
 
-def recorded_owner(repository: Repository, record: Path) -> str:
-    """The owner that a record gives when several names are configured."""
-    owner = read_implementation(repository, record)
-    name = owner.get("implementer")
-    if name in configured_names(repository):
-        return name
-    reason = (
-        "is version 1 and names no Implementer" if name is None
-        else f"names {name!r}, which is not a configured Implementer"
-    )
-    raise MagiSquadError(
-        f"issue #{owner['issue']} has no owner: its ownership record {record}"
-        f" {reason}; on the Developer's instruction, run"
-        f" {reassign_command(owner['issue'])}"
+def named_owner(repository: Repository, owner: dict) -> str:
+    """The owner that a valid record gives: version 1 holds no name and
+    belongs to the bare prefix. The name need not be one of the present
+    configuration (#254)."""
+    return owner.get(
+        "implementer", repository.configuration.implementer.agent_name)
+
+
+def record_owner(repository: Repository, record: Path) -> str:
+    """The owner of a started issue. Like version 1, a missing record holds
+    no name; one that is not valid is an error (exit 3)."""
+    return named_owner(
+        repository,
+        read_implementation(repository, record) if entry_remains(record)
+        else {},
     )
 
 
 def issue_owner(repository: Repository, issue: int) -> str:
-    """The owner of a started issue. Without one the error exits 1, and a
-    record that is not valid exits 3."""
-    names = configured_names(repository)
-    if len(names) == 1:
-        return names[0]
+    """The owner of an issue, which has none before it starts (exit 1)."""
     path = issue_worktree(repository, issue)
     if registered_worktree(repository, path) is None:
         raise MagiSquadError(
             f"issue #{issue} has no owner: no worktree is registered at"
             f" {path}"
         )
-    record = linked_record(repository, path)
-    if not entry_remains(record):
-        raise MagiSquadError(
-            f"issue #{issue} has no owner: its worktree {path} has no"
-            " ownership record; on the Developer's instruction, run"
-            f" {reassign_command(issue)}"
-        )
-    return recorded_owner(repository, record)
+    return record_owner(repository, linked_record(repository, path))
 
 
 def pr_owner(repository: Repository, pr: int) -> str:
-    """The owner of a pull request, with the errors of ``issue_owner``."""
-    names = configured_names(repository)
-    if len(names) == 1:
-        return names[0]
+    """The owner of a pull request. One that no record names, or several,
+    has none (exit 1), not even the bare prefix; a record that is not valid
+    is an error (exit 3)."""
     found = [record for _, _, record in named_implementations(repository, pr)]
     if len(found) != 1:
         raise MagiSquadError(
@@ -117,7 +116,7 @@ def pr_owner(repository: Repository, pr: int) -> str:
                 " root names it"
             ) + "; the Developer inspects the worktrees"
         )
-    return recorded_owner(repository, found[0])
+    return record_owner(repository, found[0])
 
 
 def reported_pr_owner(repository: Repository, pr: int) -> str | None:
@@ -132,52 +131,124 @@ def reported_issue_owner(repository: Repository, issue: int) -> str | None:
     """The owner as ``issue view`` reports it: null in place of an error,
     and null for an issue that has not started."""
     try:
-        path = issue_worktree(repository, issue)
-        if registered_worktree(repository, path) is None:
-            return None
         return issue_owner(repository, issue)
     except (MagiSquadError, OSError):
         return None
 
 
-def unfinished_issues(
-    repository: Repository, name: str,
-) -> list[UnfinishedIssue]:
-    """The issues that an Implementer has started and not finished: those
-    with a valid record of this owner. A valid record is in the Git
-    directory of the worktree ``<worktree_root>/issue-<N>``, and Git
-    registers a worktree for as long as it has that directory."""
-    names = configured_names(repository)
-    found: list[UnfinishedIssue] = []
+def owned_issues(repository: Repository) -> list[OwnedIssue]:
+    """Every issue that is started and not finished: those with a valid
+    record. A valid record is in the Git directory of the worktree
+    ``<worktree_root>/issue-<N>``, and Git registers a worktree for as long
+    as it has that directory."""
+    found: list[OwnedIssue] = []
     for record in implementation_records(repository):
         try:
             owner = read_implementation(repository, record)
         except RetainedError:
             continue
-        if name == (
-            names[0] if len(names) == 1 else owner.get("implementer")
-        ):
-            found.append({
-                "issue": owner["issue"], "pr": owner["pr"],
-                "worktree": owner["path"],
-            })
+        found.append({
+            "issue": owner["issue"], "pr": owner["pr"],
+            "worktree": owner["path"],
+            "implementer": named_owner(repository, owner),
+        })
     return sorted(found, key=lambda entry: entry["issue"])
 
 
-def chosen_name(repository: Repository, to: str | None) -> str:
-    names = configured_names(repository)
-    listed = ", ".join(names)
-    if to is None:
-        if len(names) > 1:
-            raise MagiSquadError(
-                f"--to is required, because several Implementers are"
-                f" configured: {listed}"
+def unfinished_issues(
+    repository: Repository, name: str,
+) -> list[UnfinishedIssue]:
+    """The issues that an Implementer has started and not finished."""
+    return [
+        {key: entry[key] for key in ("issue", "pr", "worktree")}
+        for entry in owned_issues(repository) if entry["implementer"] == name
+    ]
+
+
+def left_unfinished(
+    repository: Repository, client: HerdrClient,
+) -> list[OwnedIssue] | None:
+    """The unfinished issues whose owner is gone; null when a session or
+    the directory of an agent with an owner's name could not be read."""
+    survey = client.survey()
+    owned = owned_issues(repository)
+    owners = {entry["implementer"] for entry in owned}
+    named = [
+        agent for found in survey for agent in found.agents
+        if agent.name in owners
+    ]
+    if any(found.unread is not None for found in survey) or any(
+        agent.here is None for agent in named
+    ):
+        return None
+    present = {agent.name for agent in named if agent.here}
+    return [entry for entry in owned if entry["implementer"] not in present]
+
+
+def running_caller(
+    repository: Repository, client: HerdrClient,
+) -> tuple[HerdrSession, HerdrAgent]:
+    """The calling Implementer: the agent in the caller's pane, when it is
+    an Implementer that runs (§8.2, #254)."""
+    session, agent = client.caller()
+    implementer = repository.configuration.implementer
+    if runs(agent, implementer):
+        return session, agent
+    where = f"the agent in pane {agent.pane} of session {session.name}"
+    if agent.name is None:
+        reason = f"{where} has no name"
+    else:
+        reason = f"{where}, {agent.name!r}, is not an Implementer that runs: "
+        if agent.name not in implementer.names:
+            reason += (
+                f"its name is neither {implementer.agent_name!r} nor one of"
+                f" {implementer.pool[0]} to {implementer.pool[-1]}"
             )
-        return names[0]
-    if to not in names:
+        elif agent.kind is None:
+            reason += "it is still starting"
+        elif agent.kind != implementer.kind.value:
+            reason += (
+                f"it has the kind {agent.kind!r}, not"
+                f" {implementer.kind.value!r}"
+            )
+        else:
+            reason += f"it does not work in {repository.primary}"
+    raise MagiSquadError(
+        f"{reason}; the Developer starts an Implementer with magi-squad"
+        " implementer launch"
+    )
+
+
+def own_name(repository: Repository) -> dict:
+    """``implementer name``: the caller's name, and what others left."""
+    client = HerdrClient(repository.primary, repository=repository)
+    session, agent = running_caller(repository, client)
+    return {
+        "implementer": agent.name,
+        "session": session.name,
+        "pane": agent.pane,
+        "left_unfinished": left_unfinished(repository, client),
+    }
+
+
+def chosen_name(
+    repository: Repository, to: str | None, client: HerdrClient,
+) -> str:
+    """The Implementer that a command acts for: ``--to``, for which nothing
+    is checked and Herdr is not called, or else the caller."""
+    if to is None:
+        try:
+            return running_caller(repository, client)[1].name
+        except CallerUnknownError as error:
+            raise MagiSquadError(
+                f"{error}; --to takes the name that the Developer gives"
+            ) from None
+    implementer = repository.configuration.implementer
+    if to not in implementer.names:
         raise MagiSquadError(
-            f"--to {to!r} names no configured Implementer; configured:"
-            f" {listed}"
+            f"--to {to!r} is no Implementer name: it must be"
+            f" {implementer.agent_name!r} or one of"
+            f" {', '.join(implementer.pool)}"
         )
     return to
 
@@ -245,7 +316,9 @@ def start_issue(
     the directory itself, because only one of two starts of the same issue
     can: ``git worktree add`` alone lets both succeed.
     """
-    name = chosen_name(repository, to)
+    name = chosen_name(
+        repository, to, HerdrClient(repository.primary, repository=repository)
+    )
     record = forge.issue(issue)
     if record["number"] != issue:
         raise MagiSquadError(
@@ -356,9 +429,47 @@ def add_worktree(
         ) from None
 
 
-def reassign_issue(repository: Repository, issue: int, to: str) -> dict:
-    """Record another owner for a started issue; no forge or Herdr call."""
-    name = chosen_name(repository, to)
+def refuse_present_owner(owner: str, issue: int, client: HerdrClient) -> None:
+    """Refuse a takeover unless the owner is gone (spec §5.2, #254).
+
+    An agent that shows that it is not gone decides before anything that
+    could not be read.
+    """
+    survey = client.survey()
+    named = [
+        (found.session.name, agent) for found in survey
+        for agent in found.agents if agent.name == owner
+    ]
+    for session, agent in named:
+        if agent.here:
+            raise GateError(
+                f"issue #{issue} belongs to {owner!r}, which is not gone: its"
+                f" agent in the Herdr session {session} is {agent.state}"
+            )
+    unread = [
+        f"session {found.session.name} ({found.unread})" for found in survey
+        if found.unread is not None
+    ] + [
+        f"the working directory of its agent in session {session}"
+        for session, agent in named if agent.here is None
+    ]
+    if unread:
+        raise MagiSquadError(
+            f"cannot tell whether {owner!r}, the owner of issue #{issue}, is"
+            f" gone; could not be read: {', '.join(unread)}"
+        )
+
+
+def reassign_issue(
+    repository: Repository, issue: int, to: str | None,
+) -> dict:
+    """Record another owner for a started issue; no forge call.
+
+    With ``to`` nothing asks whether the owner still runs. Without it the
+    caller takes the issue over, which needs an owner that is gone.
+    """
+    client = HerdrClient(repository.primary, repository=repository)
+    name = chosen_name(repository, to, client)
     path = issue_worktree(repository, issue)
     worktree = registered_worktree(repository, path)
     if worktree is None:
@@ -366,8 +477,23 @@ def reassign_issue(repository: Repository, issue: int, to: str) -> dict:
     if worktree.branch is None:
         raise MagiSquadError(f"no branch is checked out in {path}")
     record = linked_record(repository, path)
+
+    checked = None
+    if to is None:
+        checked = entry_remains(record), record_owner(repository, record)
+        if checked[1] != name:
+            refuse_present_owner(checked[1], issue, client)
     previous = None
     with ownership_lock(record):
+        if checked is not None:
+            # Another command can have written the record since the check.
+            now = entry_remains(record), record_owner(repository, record)
+            if now != checked:
+                raise GateError(
+                    f"the ownership record of issue #{issue} changed while"
+                    f" this command checked its owner {checked[1]!r}: the"
+                    f" owner is {now[1]!r} now; nothing was changed"
+                )
         if entry_remains(record):
             owner = read_implementation(repository, record)
             previous = owner.get("implementer")

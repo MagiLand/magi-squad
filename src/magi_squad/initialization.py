@@ -26,6 +26,17 @@ LOCAL_EXCLUDE_PATTERNS = (".agent-squad/", ".agent-squad-review/")
 # (spec §9, #241).
 DEFAULT_EXTENSION_STEP = 3
 DEFAULT_AUTOMATIC_EXTENSIONS = 1
+# An Implementer's name is the prefix alone or the prefix, a hyphen, and one
+# of these words (spec §3.4, #254).
+NAME_WORDS = (
+    "alfa", "bravo", "charlie", "delta", "echo", "foxtrot", "golf", "hotel",
+    "india", "juliett", "kilo", "lima", "mike", "november", "oscar", "papa",
+    "quebec", "romeo", "sierra", "tango", "uniform", "victor", "whiskey",
+    "xray", "yankee", "zulu",
+)
+DEFAULT_AGENT_NAME = "implementer"
+# Herdr allows an agent name 32 characters, and "-november" takes nine.
+PREFIX_LIMIT = 23
 
 
 class MagiSquadError(Exception):
@@ -81,12 +92,22 @@ class ForgeConfiguration:
 
 @dataclass(frozen=True)
 class ImplementerConfiguration:
-    # One permanent Herdr agent name for each Implementer (spec §9, #128).
-    # ``agent_name`` in the file means a list of one.
-    agent_names: tuple[str, ...]
+    # The prefix of every Implementer's Herdr agent name (spec §9, #254).
+    agent_name: str
     kind: AgentKind
     forge_account: str
     token_file: str | None = None
+
+    @property
+    def names(self) -> tuple[str, ...]:
+        """Every Implementer name: the bare prefix, then those of the pool
+        in its order (spec §3.4)."""
+        return self.agent_name, *self.pool
+
+    @property
+    def pool(self) -> tuple[str, ...]:
+        """The names that ``implementer launch`` gives out."""
+        return tuple(f"{self.agent_name}-{word}" for word in NAME_WORDS)
 
 
 @dataclass(frozen=True)
@@ -224,7 +245,7 @@ class Configuration:
                     raise ConfigurationError(
                         f"{label} is only allowed when forge.kind is forgejo"
                     )
-        names = validate_agent_names(implementer)
+        name = validate_agent_name(implementer)
         kinds = [
             V.require_enum(role["kind"], f"{label}.kind", AgentKind)
             for label, role in [
@@ -311,7 +332,7 @@ class Configuration:
             2,
             ForgeConfiguration(**forge),
             ImplementerConfiguration(
-                names, kinds[0], accounts[0], implementer.get("token_file"),
+                name, kinds[0], accounts[0], implementer.get("token_file"),
             ),
             ReviewerConfiguration(
                 kinds[1], args, accounts[1], reviewer.get("token_file"),
@@ -337,13 +358,6 @@ class Configuration:
         ):
             if value[section][field] is None:
                 del value[section][field]
-        # One name keeps the field that init writes (#128).
-        names = value["implementer"].pop("agent_names")
-        value["implementer"] = {
-            **({"agent_name": names[0]} if len(names) == 1
-               else {"agent_names": names}),
-            **value["implementer"],
-        }
         # Absent, not null: a configuration without the field keeps its
         # earlier shape (#174).
         for field in (
@@ -363,26 +377,26 @@ class Configuration:
         return getattr(self, role).forge_account
 
 
-def validate_agent_names(implementer: dict[str, object]) -> tuple[str, ...]:
-    """The Implementers' names, from exactly one of the two fields (§9)."""
-    if ("agent_name" in implementer) == ("agent_names" in implementer):
+def validate_agent_name(implementer: dict[str, object]) -> str:
+    """The prefix of the Implementers' names (spec §9, #254)."""
+    if "agent_names" in implementer:
         raise ConfigurationError(
-            "implementer requires exactly one of agent_name and agent_names"
+            "implementer.agent_names was removed: delete it; the optional"
+            " implementer.agent_name holds the prefix of the Implementers'"
+            " names"
         )
-    if "agent_name" in implementer:
-        label = "implementer.agent_name"
-        names = (V.require_string(implementer["agent_name"], label),)
-    else:
-        label = "implementer.agent_names"
-        names = string_list(implementer["agent_names"], label)
-        if not names:
-            raise ConfigurationError(f"{label} must hold at least one name")
-    for name in names:
-        if re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", name) is None:
-            raise ConfigurationError(f"{label} is invalid: {name!r}")
-        if names.count(name) > 1:
-            raise ConfigurationError(f"{label} repeats the name {name!r}")
-    return names
+    label = "implementer.agent_name"
+    name = V.require_string(
+        implementer.get("agent_name", DEFAULT_AGENT_NAME), label)
+    if re.fullmatch(r"[a-z][a-z0-9_-]*", name) is None:
+        raise ConfigurationError(f"{label} is invalid: {name!r}")
+    if len(name) > PREFIX_LIMIT:
+        raise ConfigurationError(
+            f"{label} has {len(name)} characters: {name!r}; it may have at"
+            f" most {PREFIX_LIMIT}, because it is the prefix of names such as"
+            " <agent_name>-november and Herdr allows a name 32 characters"
+        )
+    return name
 
 
 def validate_minimum(value: object, label: str, minimum: int) -> int:
@@ -735,7 +749,7 @@ def initialize_repository(
                 **({"base_url": base_url} if base_url is not None else {}),
             },
             "implementer": {
-                "agent_name": "implementer",
+                "agent_name": DEFAULT_AGENT_NAME,
                 "kind": "codex",
                 "forge_account": implementer_account,
                 **({"token_file": implementer_token_file}

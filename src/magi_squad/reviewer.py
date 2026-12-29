@@ -31,6 +31,7 @@ from .forge import Forge
 from .herdr import (
     AGENT_STATES,
     REVIEW_DELIVERY,
+    SHELL_READY_TIMEOUT_SECONDS,
     HerdrClient,
     HerdrCommandError,
     HerdrError,
@@ -51,7 +52,6 @@ from .initialization import (
 )
 
 OWNER_FILE = "agent-squad-owner.json"
-SHELL_READY_TIMEOUT_SECONDS = 5.0
 # The modes of a file or a symbolic link in a tree: what a base copy can be.
 FILE_MODES = ("100644", "100755", "120000")
 
@@ -1017,13 +1017,12 @@ def running_owner(
     repository: Repository, pr: int, client: HerdrClient,
 ) -> str:
     """The Implementer that owns the PR, for a line that names it or goes
-    to it (§8.3, §8.5). With several names it must also run in the resolved
-    session; with one, that session was found by its name (#128)."""
+    to it (§8.3, §8.5). It must run in the resolved session, which another
+    Implementer can have matched (#128, #254)."""
     from .owners import pr_owner
 
     name = pr_owner(repository, pr)
-    if len(repository.configuration.implementer.agent_names) > 1:
-        client.require_running(name)
+    client.require_running(name)
     return name
 
 

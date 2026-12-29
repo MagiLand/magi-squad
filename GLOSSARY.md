@@ -19,9 +19,17 @@ to do next; where it disagrees with loop state, loop state governs and the
 disagreement is reported.
 _Avoid_: forge data, forge state
 
+**Implementer name**:
+The name under which an Implementer runs: the *bare prefix*, which the configuration sets (`implementer` by default), or the prefix, a hyphen, and one word of the pool from `alfa` to `zulu`. The launch gives out only names of the second kind, and an agent keeps its name until it exits.
+_Avoid_: agent ID, configured name
+
 **Owner**:
-The configured Implementer that an issue and its pull request belong to, by the record in the issue's worktree; with one configured name it is always that Implementer. Review requests name the owner, and only the owner receives the results and acts on them.
+The Implementer that an issue and its pull request belong to, by the name in the ownership record of the issue's worktree. A started issue whose record holds no name, or that has no record, belongs to the bare prefix; a pull request that no record names has no owner. Review requests name the owner, and only the owner receives the results and acts on them.
 _Avoid_: assignee, holder
+
+**Takeover**:
+An Implementer becomes the owner of a started issue whose owner is gone, which means that no live agent with the owner's name works in this repository. The Developer asks for it with “Continue issue #N”.
+_Avoid_: reassignment (which can also move an issue whose owner still runs), handoff
 
 **Rerun**:
 A request that makes the forge run failed jobs again at the same commit, without a new push. The Implementer sends one only when the evidence shows that the change did not cause the failure.

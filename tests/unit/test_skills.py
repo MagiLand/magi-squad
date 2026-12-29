@@ -1,7 +1,7 @@
 """Skill installation boundaries and the specification's verbatim contract."""
 
 from magi_squad.skills import SKILL_NAMES, install, packaged_skill
-from magi_squad.initialization import MagiSquadError
+from magi_squad.initialization import MagiSquadError, NAME_WORDS
 import os
 from pathlib import Path
 import re
@@ -467,6 +467,21 @@ def lasting_link(destination: str) -> str:
     return ", [#257](https://github.com/MagiLand/magi-squad/issues/257)"
 
 
+# #254: the rows of the specification's section 2.1 that end with its link.
+LAUNCH_ROWS = (
+    "§3.3", "§3.4", "§3.5", "§4.1", "§4.2", "§5.1", "§5.2", "§7.2", "§7.9",
+    "§8.2", "§8.3", "§8.5", "§8.7", "§8.10", "§9", "§10.1", "§10.2", "§10.3",
+    "§10.4", "§12.1", "§12.2", "§13.2", "§14", "§16.1", "§16.2", "§20",
+)
+
+
+def launch_link(destination: str) -> str:
+    """What #254 added at the end of a row, before its closing bar."""
+    if destination not in LAUNCH_ROWS:
+        return ""
+    return ", [#254](https://github.com/MagiLand/magi-squad/issues/254)"
+
+
 # #205: paragraphs 2 to 6 of the severity block, word for word.
 SEVERITY_WEIGH = (
     "A finding is blocking when it would be wrong to merge the reviewed "
@@ -816,7 +831,8 @@ class CiResultSkillTests(unittest.TestCase):
                     + rename_link(destination)
                     + owner_link(destination)
                     + extension_link(destination)
-                    + lasting_link(destination) + " |"))
+                    + lasting_link(destination)
+                    + launch_link(destination) + " |"))
         spec = flat(spec_raw)
         history = section(spec, "## 20. Decision History", "# Appendix A")
         entry = section(
@@ -2646,17 +2662,17 @@ class FollowUpTitleSkillTests(unittest.TestCase):
             return re.sub(r"\]\([^)]*\)", "]", lines[0].split(" | ")[-1])
         for destination, tail in (
                 ("§4.2", "[#144], [#207], [#203], [#216], [#236], [#128],"
-                 " [#241], [#257] |"),
+                 " [#241], [#257], [#254] |"),
                 ("§7.5", "[#197], [#205], [#225] |"),
                 ("§12.2", "[#197], [#205], [#207], [#203], [#214], [#216],"
                  " [#225], [#235], [#236], [#234], [#128], [#241],"
-                 " [#257] |"),
+                 " [#257], [#254] |"),
                 ("§12.3", "[#197], [#205], [#202], [#195], [#225],"
                  " [#235], [#236], [#241] |"),
                 ("§20", "[#197], [#205], [#200], [#202], [#207], [#203],"
                  " [#198], [#214], [#211], [#216], [#228], [#195],"
                  " [#225], [#235], [#236], [#234], [#245], [#128],"
-                 " [#241], [#257] |")):
+                 " [#241], [#257], [#254] |")):
             with self.subTest(destination=destination):
                 self.assertTrue(row(destination).endswith(tail))
         history = section(self.spec, "## 20. Decision History",
@@ -2828,7 +2844,7 @@ class FindingDecisionStopSkillTests(unittest.TestCase):
                 ("§7.6", "[#147], [#197], [#214], [#241], [#257] |"),
                 ("§7.7", "[#147], [#197], [#214], [#234], [#241] |"),
                 ("§7.9", "[#180], [#197], [#214], [#225], [#235], [#236],"
-                 " [#128], [#241] |"),
+                 " [#128], [#241], [#254] |"),
                 ("§18.1", "[#114], [#202], [#214], [#241] |")):
             with self.subTest(destination=destination):
                 rows = [line for line in spec_raw.splitlines()
@@ -3256,7 +3272,8 @@ class OtherHeadsSkillTests(unittest.TestCase):
                     + rename_link(destination)
                     + owner_link(destination)
                     + extension_link(destination)
-                    + lasting_link(destination) + " |"))
+                    + lasting_link(destination)
+                    + launch_link(destination) + " |"))
         # No other row names this change.
         self.assertEqual(sum(
             "issues/216)" in line for line in self.spec_raw.splitlines()
@@ -3822,7 +3839,8 @@ class ReaderSkillTests(unittest.TestCase):
                     + rename_link(destination)
                     + owner_link(destination)
                     + extension_link(destination)
-                    + lasting_link(destination) + " |"))
+                    + lasting_link(destination)
+                    + launch_link(destination) + " |"))
         self.assertEqual(sum(
             "issues/195)" in line for line in self.spec_raw.splitlines()
             if line.startswith("| [§")), 7)
@@ -4146,7 +4164,8 @@ class EvidenceAndDecidedSkillTests(unittest.TestCase):
                     + rename_link(destination)
                     + owner_link(destination)
                     + extension_link(destination)
-                    + lasting_link(destination) + " |"))
+                    + lasting_link(destination)
+                    + launch_link(destination) + " |"))
         self.assertEqual(raw.count(
             "\n**Dispositions `evidence` and `decided` in v1.0.0.** "), 1)
 
@@ -4546,7 +4565,8 @@ class EarlyStartSkillTests(unittest.TestCase):
                     + rename_link(destination)
                     + owner_link(destination)
                     + extension_link(destination)
-                    + lasting_link(destination) + " |"))
+                    + lasting_link(destination)
+                    + launch_link(destination) + " |"))
         # No other row names this change.
         self.assertEqual(sum(
             "issues/235)" in line for line in self.spec_raw.splitlines()
@@ -4942,7 +4962,8 @@ class LocalCISkillTests(unittest.TestCase):
                     + rename_link(destination)
                     + owner_link(destination)
                     + extension_link(destination)
-                    + lasting_link(destination) + " |"))
+                    + lasting_link(destination)
+                    + launch_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**A local CI run may stand in for waiting checks in v1.0.0.**",
@@ -5081,9 +5102,11 @@ class CriterionReachSkillTests(unittest.TestCase):
             "under the check of its criteria, and an answer about a lasting "
             "effect that changes what to build.",
             "Before coding ask only about a question the issue leaves open "
-            "that would change the result. There are two exceptions: the "
+            "that would change the result. There are three exceptions: the "
             "question about a criterion and the question about a lasting "
-            "effect, when a check above calls for them.",
+            "effect, when a check above calls for them, and the question "
+            "after a takeover, which the paragraph on “Continue issue #N” "
+            "above asks for.",
         ), " ".join(paragraphs))
 
     def test_section_5_asks_at_the_second_not_fixed(self) -> None:
@@ -5135,9 +5158,9 @@ class CriterionReachSkillTests(unittest.TestCase):
             + COPIED_TASK_CHECK.replace("section 2", "rule 2").replace(
                 "section 7", "rule 7")
             + " Ask only about unanswered questions changing the result, "
-            "with two exceptions, the question about a criterion and the "
+            "with three exceptions, the question about a criterion and the "
             "question about a lasting effect, when a check of this rule "
-            "calls for them;",
+            "calls for them, and the question after a takeover (#254);",
         ), rule_1)
         self.assertIn(
             "after `NOT FIXED`, the Implementer supplies a new disposition; "
@@ -5216,9 +5239,10 @@ class CriterionReachSkillTests(unittest.TestCase):
             "a lasting effect that changes what to build (§12.2 rule 1, "
             "#257).",
             "Ask only about an open question that would change the result, "
-            "with two exceptions: the question about a criterion and the "
+            "with three exceptions: the question about a criterion and the "
             "question about a lasting effect, when a check of §12.2 rule 1 "
-            "calls for them;",
+            "calls for them, and the question after a takeover (§12.2 rule "
+            "1, #254);",
         ), section(self.spec, "### 7.2 PR body", "### 7.3 Formal review"))
         self.assertIn(
             "as kind `closing-pass` when the Developer chooses a closing "
@@ -5270,7 +5294,8 @@ class CriterionReachSkillTests(unittest.TestCase):
                     reach_link("§20") + rename_link(destination)
                     + owner_link(destination)
                     + extension_link(destination)
-                    + lasting_link(destination) + " |"))
+                    + lasting_link(destination)
+                    + launch_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**A criterion states its reach, and a second `NOT FIXED` asks "
@@ -5311,7 +5336,8 @@ class RenameTests(unittest.TestCase):
             self.assertTrue(row.endswith(
                 rename_link("§20") + owner_link(destination)
                 + extension_link(destination)
-                + lasting_link(destination) + " |"))
+                + lasting_link(destination)
+                + launch_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**The project is renamed to Magi Squad in v1.0.0.**", "\0")
@@ -5344,6 +5370,56 @@ class RenameTests(unittest.TestCase):
                 self.assertIn(name, layout)
 
 
+# #254: the first four paragraphs of section 1 of the Implementer skill, word
+# for word as the Task gives them.
+NAME_PARAGRAPHS = (
+    "First find out your own name: run `magi-squad implementer name --json` "
+    "before anything else in a session, and take `implementer` from its "
+    "output. When the sandbox blocks the command, section 11 applies first. "
+    "When the command says that it cannot show which pane is yours, tell the "
+    "Developer its message and ask which Implementer you are. Only then use a "
+    "name that the Developer gives you: pass it as `--to` to `issue start` "
+    "and `issue reassign`. With `--to`, `issue reassign` does not check "
+    "whether the present owner still runs, so ask the Developer that first. "
+    "When the command says that you have no name or are not an Implementer, "
+    "report its message and wait: the Developer launches you again. Only the "
+    "Developer runs `magi-squad implementer launch`. Never take your name "
+    "from a Herdr variable, the configuration, or an ownership record. When "
+    "`left_unfinished` in the output names issues, name them to the Developer "
+    "in your first reply. When it is `null`, say that a Herdr session could "
+    "not be read. Go on in both cases.",
+    "The owner of an issue or a pull request is the Implementer that "
+    "`implementer` names in `issue view --json` or `status --json`. Act only "
+    "on an issue or a pull request whose owner is your own name. Before your "
+    "first action in a session on an existing pull request or a started "
+    "issue, and on every handoff, compare the owner with your own name. When "
+    "they differ, or when the value is `null`, say so and stop. An issue that "
+    "has not started has no owner yet: `issue start` (section 2) makes you "
+    "its owner.",
+    "When the Developer says “Continue issue #N” and you do not own that "
+    "issue, take it over with `magi-squad issue reassign --as implementer "
+    "--issue <N>`. Leave out `--to`, unless the Developer gave you your name: "
+    "then do as the first paragraph says. When the command refuses, report "
+    "its message and change nothing. Then work in the worktree that it "
+    "prints. When the issue has a pull request, go on as on “check the PR” "
+    "(section 5). When it has none, look first at what the earlier owner "
+    "left: the commits, the uncommitted changes, and the issue scratch "
+    "directory. Nothing records yet what the Developer told that owner, so "
+    "ask in one message what they decided about the issue and whether they "
+    "keep the merge. Go on meanwhile with work that the answer does not "
+    "change. When the check for lasting effects below finds one that no "
+    "record decides, wait for the answer before coding, as it says. “Continue "
+    "issue #N” is not itself a merge instruction: until the Developer has "
+    "answered, record none after `pr create` (section 2), and then quote the "
+    "answer.",
+    "Run `issue reassign` with `--to <name>`, which moves an issue even while "
+    "its owner runs, only on the Developer's explicit instruction. When a "
+    "command's error names `issue reassign`, or says that a pull request has "
+    "no owner, that an ownership record is not valid, or that the owner does "
+    "not run, report the error to the Developer and wait.",
+)
+
+
 class OwnerSkillTests(unittest.TestCase):
     """#128: several named Implementers in the skill and the documents."""
 
@@ -5358,42 +5434,18 @@ class OwnerSkillTests(unittest.TestCase):
                 self.assertIn(part, text)
 
     def test_section_1_begins_with_the_name_and_the_owner(self) -> None:
+        # The four paragraphs since #254.
         text = section(
             self.implementer, "## 1. Read the issue as the Task ",
             " Run `magi-squad issue view --issue <N> --json`;")
-        self.assertEqual(text, (
-            "First know your own name. The configured Implementer names are "
-            "`implementer.agent_name`, or the list "
-            "`implementer.agent_names`, in `.agent-squad/config.json` of the "
-            "primary checkout. With one configured name, that is your name. "
-            "With several, the Developer's start message gives it, for "
-            "example “Let's start on issue #42. You are implementer-b.” When "
-            "the message does not, ask the Developer before you do anything "
-            "else. Never take your name from a Herdr variable, because a "
-            "harness can hand a command the variables of another pane. "
-            "The owner of an issue or a pull request is the Implementer that "
-            "`implementer` names in `issue view --json` or `status --json`. "
-            "With several names, act only on an issue or a pull request "
-            "whose owner is your own name. Before your first action in a "
-            "session on an existing pull request or a started issue, and on "
-            "every handoff, compare the owner with your own name. When they "
-            "differ, say so and stop. When the value is `null`, ask the "
-            "Developer who the owner is. An issue that has not started has "
-            "no owner yet: `issue start` (section 2) makes you its owner. "
-            "Run `magi-squad issue reassign --as implementer --issue <N> "
-            "--to <name>`, which changes the owner, only on the Developer's "
-            "explicit instruction. When a command's error names `issue "
-            "reassign`, or says that a pull request has no owner, that an "
-            "ownership record is not valid, or that the owner does not run, "
-            "report the error to the Developer and wait."))
+        self.assertEqual(text, " ".join(NAME_PARAGRAPHS))
 
     def test_the_worktree_is_created_with_issue_start(self) -> None:
         publish = section(self.implementer, "## 2. Implement", "## 3.")
         self.assert_each((
             "Create the dedicated `<worktree_root>/issue-<N>` worktree with "
             "`magi-squad issue start --as implementer --issue <N> --branch "
-            "<branch> --json`. With several configured names, add `--to` "
-            "with your own name.",
+            "<branch> --json`. Add `--to` only as section 1 says.",
             "When the command refuses because you own an unfinished issue, "
             "report that and wait. Pass `--accept-unfinished` only on the "
             "Developer's explicit instruction. On every other refusal, and "
@@ -5424,7 +5476,8 @@ class OwnerSkillTests(unittest.TestCase):
 
     def test_the_reviewer_skill_does_not_change(self) -> None:
         reviewer = packaged_skill("squad-reviewer").decode()
-        for text in ("issue start", "issue reassign", "agent_names"):
+        for text in ("issue start", "issue reassign", "agent_names",
+                     "implementer launch", "implementer name"):
             self.assertNotIn(text, reviewer)
 
     def test_the_specification_states_the_rules(self) -> None:
@@ -5433,11 +5486,10 @@ class OwnerSkillTests(unittest.TestCase):
                 "**The implementation ownership record (#128).**",
                 "A record is *valid* when it is a regular file that holds "
                 "exactly the fields of its version",
-                "With one configured name it is always that name, whatever a "
-                "record says,",
-                "A record that counts and is not valid is an error of its "
-                "own, separate from a missing owner.",
-                "`pr merge` and `pr cleanup` do not.",
+                "A record that exists and cannot be read, or is not valid, "
+                "is not a missing one: it is an error of its own, separate "
+                "from a missing owner.",
+                "`pr merge` and `pr cleanup` do not need the owner.",
                 "hold a lock on the worktree's Git directory")),
             ("### 6.5 Permitted", "### 6.6", (
                 "in `issue start`, fetch the configured base branch,",
@@ -5452,8 +5504,7 @@ class OwnerSkillTests(unittest.TestCase):
                 "a valid one of version 1 or 2 (§5.2) whose `pr` is the "
                 "integer `<N>`.")),
             ("### 8.2 Herdr", "### 8.3", (
-                "when at least one Implementer *runs* in it, also when the "
-                "read of another name failed there.",)),
+                "when at least one Implementer *runs* in it.",)),
             ("### 8.5 Result", "### 8.6", (
                 "a result reaches the new owner after `issue reassign`.",)),
             ("### 10.1 Common", "### 10.2", (
@@ -5464,13 +5515,12 @@ class OwnerSkillTests(unittest.TestCase):
                 "`issue start` refused an issue that an open issue blocks or "
                 "an Implementer that owns an unfinished one")),
             ("### 12.2 `squad-implementer`:", "### 12.3", (
-                "Before anything else the Implementer knows its own name",
                 "created with `issue start` (§10.2, #128) and never with "
                 "Git,",
                 "begin with the owner comparison of rule 1, and so do a "
                 "merge and work after a stop;")),
             ("## 14. Failure", "## 15.", (
-                "| Issue or pull request without an owner (#128) |",
+                "| Pull request without an owner (#128, #254) |",
                 "| Started worktree without an ownership record (#128) |",
                 "| Issue given up before a merge (#128) |")),
         ):
@@ -5487,20 +5537,14 @@ class OwnerSkillTests(unittest.TestCase):
             section(readme, "## Work through an issue ", "## PR conv"))
         for path, parts in (
             ("README.md", (
-                "an issue keeps the owner in its record as long as that "
-                "name stays configured.",
-                '"agent_names": ["implementer-a", "implementer-b"]',
-                "say “Let's start on issue #42” (use your issue number). "
-                "When several Implementers are configured, also say which "
-                "one the agent in that pane is:",
                 "With several Implementers, tell the PR's owner,",
                 "| `issue start`, `issue reassign` |")),
             ("docs/magi-squad-example.md", (
                 "magi-squad issue start --as implementer --issue 42",)),
             ("GLOSSARY.md", (
-                "**Owner**: The configured Implementer that an issue and "
-                "its pull request belong to,",
-                "with one configured name it is always that Implementer.")),
+                "**Owner**: The Implementer that an issue and its pull "
+                "request belong to, by the name in the ownership record of "
+                "the issue's worktree.",)),
         ):
             with self.subTest(path=path):
                 self.assert_each(parts, flat(
@@ -5517,7 +5561,8 @@ class OwnerSkillTests(unittest.TestCase):
             self.assertTrue(row.endswith(
                 owner_link("§20").removeprefix(", ")
                 + extension_link(destination)
-                + lasting_link(destination) + " |"))
+                + lasting_link(destination)
+                + launch_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**Several named Implementers in one repository in v1.0.0.**",
@@ -5531,6 +5576,658 @@ class OwnerSkillTests(unittest.TestCase):
             "milestone, were not chosen.",
             "under items 2, 3, and 5 of the review-before-merge rule",
         ), entry)
+
+
+class LaunchSkillTests(unittest.TestCase):
+    """#254: the launch, the own name, and the takeover in the skill and the
+    documents."""
+
+    def setUp(self) -> None:
+        self.spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
+        self.spec = flat(self.spec_raw)
+
+    def assert_each(self, parts: tuple[str, ...], text: str) -> None:
+        for part in parts:
+            with self.subTest(part=part[:60]):
+                self.assertIn(part, text)
+
+    def test_the_skill_says_when_to_use_it(self) -> None:
+        self.assertIn(
+            "says \\\"Let's start on issue #N\\\" or \\\"Continue issue "
+            "#N\\\". Resume on its REVIEW_RESULT or STOPPED handoff,",
+            packaged_skill("squad-implementer").decode().split("---")[1])
+
+    def test_the_pool_is_the_one_of_the_code(self) -> None:
+        row = section(self.spec, "| Implementer name, bare prefix |",
+                      " (#254) |")
+        self.assertEqual(
+            tuple(re.findall(r"`([a-z]+)`", row.split("the pool: ")[1])),
+            NAME_WORDS)
+
+    def test_the_specification_states_the_rules(self) -> None:
+        for start, end, parts in (
+            ("### 3.4 Terms ", "### 3.5 ", (
+                "| Implementer name, bare prefix | The *bare prefix* is "
+                "`implementer.agent_name` (§9), `implementer` by default. An "
+                "*Implementer name* is the bare prefix, or the prefix, a "
+                "hyphen, and one word of the pool: `alfa`, `bravo`, "
+                "`charlie`, `delta`, `echo`, `foxtrot`, `golf`, `hotel`, "
+                "`india`, `juliett`, `kilo`, `lima`, `mike`, `november`, "
+                "`oscar`, `papa`, `quebec`, `romeo`, `sierra`, `tango`, "
+                "`uniform`, `victor`, `whiskey`, `xray`, `yankee`, `zulu` "
+                "(#254) |",
+                "| Takeover | An Implementer becomes the owner of a started "
+                "issue whose owner is gone (§5.2, #254) |",
+            )),
+            ("### 3.5 ", "### 3.6 ", (
+                "the tool starts only two kinds of agent: the fresh Reviewer "
+                "for each review pass (§8.3), and an Implementer when the "
+                "Developer runs `implementer launch` (§8.2, #254).",
+            )),
+            ("### 4.1 ", "### 4.2 ", (
+                "The Developer types `magi-squad implementer launch` in a "
+                "shell pane in the primary checkout, with any native agent "
+                "arguments after `--`, and the agent starts in that pane "
+                "under the first free name of the pool (§8.2, #254). When "
+                "the launch refuses, the Developer can start the agent by "
+                "hand with `herdr agent start <name> --kind "
+                "<implementer.kind> --pane <pane-id>`, where `<name>` is a "
+                "name of the pool (§3.4) that no live agent and no "
+                "unfinished issue has, and `<pane-id>` is that pane. An "
+                "agent keeps its name until it exits. The Developer restarts "
+                "an Implementer only with the launch command: a program that "
+                "is started again by its own command has no name, so its "
+                "issues look as if their owner were gone (§5.2), and another "
+                "Implementer could take them over.",
+                "- says which issue to start, for example “Let's start on "
+                "issue #42”, and “Continue issue #42” to any Implementer "
+                "when the owner of a started issue is gone (§5.2, #254); "
+                "gives an Implementer its name only when that Implementer "
+                "reports that the tool cannot show which pane is its own "
+                "(§12.2 rule 1);",
+                "that an issue gets another owner, with “Continue issue #N” "
+                "when its owner is gone and with an instruction to run "
+                "`issue reassign --to` in every other case (§5.2, #254),",
+            )),
+            ("### 4.2 ", "### 4.3 ", (
+                "A repository can have several, each under a name that the "
+                "launch takes from a built-in pool (§3.4, #254). An agent "
+                "keeps its name until it exits, while the session behind the "
+                "name is new for each issue.",
+                "- finds out its own name with `implementer name` (§10.2), "
+                "and acts only on an issue or a pull request whose owner "
+                "(§5.2) is that name (#254); - takes an issue over when the "
+                "Developer says “Continue issue #N” and the owner is gone "
+                "(§5.2, #254);",
+            )),
+            ("### 5.1 ", "### 5.2 ", (
+                "Every `magi-squad` command MAY run from any worktree of the "
+                "repository, including a review worktree, except "
+                "`implementer launch`, which runs only in the primary "
+                "checkout, where an Implementer starts (§§3.3 and 4.1, #254);",
+            )),
+            ("### 5.2 ", "### 5.3 ", (
+                "It holds no name and belongs to the bare prefix (§3.4, "
+                "#254).",
+                "- For an issue, the record of the registered worktree "
+                "`<worktree_root>/issue-<N>` counts. For a pull request, it "
+                "is the one record that names its number among the "
+                "registered worktrees directly under `worktree_root`; when "
+                "no record or more than one names it, none counts. - A valid "
+                "version 2 record gives the name in its `implementer`, also "
+                "when that is not an Implementer name of the present "
+                "configuration. A valid version 1 record gives the bare "
+                "prefix. - A started issue whose registered worktree has no "
+                "record belongs to the bare prefix too. A record that exists "
+                "and cannot be read, or is not valid, is not a missing one: "
+                "it is an error of its own, separate from a missing owner. - "
+                "An issue that has not started has no owner. Neither has a "
+                "pull request for which no record counts, for example "
+                "because its worktree or its record was removed; it does not "
+                "belong to the bare prefix.",
+                "`reviewer launch`, `reviewer adopt`, and both handoffs need "
+                "the owner, and they refuse with exit 1 an owner that does "
+                "not run: an agent with the owner's name must have the kind "
+                "`implementer.kind` and work in this repository, in the "
+                "session of §8.2. Its name need not be an Implementer name "
+                "of the present configuration. `pr create` needs a valid "
+                "record or none: in a worktree without a record it writes "
+                "one for the bare prefix, and it does not check whether that "
+                "owner runs.",
+                "**Who is calling (#254).** Four commands find out who calls "
+                "them: `implementer launch`, `implementer name`, and `issue "
+                "start` and `issue reassign` without `--to` (§8.2). No other "
+                "command does, so an Implementer compares the owner with its "
+                "own name itself (§12.2 rules 1 and 5).",
+                "**Takeover (#254).** The owner of an issue is *gone* when "
+                "no live agent of any running Herdr session has the owner's "
+                "name and works in this repository (§8.2). An agent of that "
+                "name that is starting, is blocked, or has another kind "
+                "shows that the owner is not gone; an agent of that name in "
+                "another repository does not count. `issue reassign` without "
+                "`--to` makes the calling Implementer the owner of a started "
+                "issue whose owner is gone. When an agent shows that the "
+                "owner is not gone, the command refuses with exit 4; when a "
+                "running session, or the working directory of an agent with "
+                "the owner's name, could not be read, it refuses with exit "
+                "1. With `--to <name>` it asks neither who calls nor whether "
+                "the owner still runs, so it moves an issue also while its "
+                "owner runs; an Implementer runs it so only on the "
+                "Developer's explicit instruction. An owner that was started "
+                "again by hand, without a name, looks gone, which is why an "
+                "Implementer is restarted only with the launch command "
+                "(§4.1).",
+                "A takeover reads the record again under this lock; when the "
+                "owner is no longer the one that it checked, or a record has "
+                "appeared, it exits 4 and changes nothing. So of two "
+                "takeovers of one issue at the same moment, one succeeds "
+                "(#254).",
+            )),
+            ("### 7.9 ", "### 7.10 ", (
+                "It is the name in the record, the bare prefix for a record "
+                "of version 1, and `null` when there is no owner or the "
+                "record is not valid (#254); `status` does not fail for that.",
+            )),
+            ("### 8.2 ", "### 8.3 ", (
+                "Only `implementer launch` acts on inherited variables, "
+                "`HERDR_SOCKET_PATH` and `HERDR_PANE_ID`, and only after it "
+                "has proved that the pane is its own (below); the fallback "
+                "of `doctor` is described in §10.3.",
+                "2. examines only the running sessions, and lists the agents "
+                "of each one once, with `herdr agent list`;",
+                "An Implementer runs when a live agent has an Implementer "
+                "name and the kind `implementer.kind`, and works in this "
+                "repository. An agent *is starting* while Herdr lists it "
+                "with a null kind, and then it does not run yet.",
+                "4. counts a session whose listing fails or is malformed as "
+                "one that could not be read;",
+                "**The caller's own pane (#254).** `implementer name`, and "
+                "`issue start` and `issue reassign` without `--to`, find the "
+                "Implementer that calls them. They list the agents of every "
+                "running session, read the shell of each agent's pane with "
+                "`herdr pane process-info`, and take the agent whose pane "
+                "has a shell among the parent processes of the command. When "
+                "there are several, the nearest parent counts, because a "
+                "Herdr session can be started from inside a pane of another "
+                "one. They read no inherited Herdr variable, and "
+                "Implementers in two sessions do not stop them. The agent "
+                "that they find must be an Implementer that runs; otherwise "
+                "they exit 1, say what is wrong, and name `implementer "
+                "launch`. They *cannot show which pane is the caller's*, and "
+                "exit 1 saying why, when the parent processes cannot be "
+                "read, or when no agent's pane fits; the message names the "
+                "sessions and the panes that could not be read. Both happen "
+                "with Codex: its sandbox reaches neither `ps` nor Herdr's "
+                "socket, and when Codex runs its commands through its shared "
+                "background process, the pane's shell is not among their "
+                "parents. When a pane fits, a session or a pane that could "
+                "not be read does not stop the command. Two rare cases can "
+                "give a wrong name. A client in another place passes as an "
+                "Implementer when a Codex app server in the foreground of "
+                "that Implementer's pane runs its commands. And when a Herdr "
+                "session was started inside another Implementer's pane and "
+                "cannot be read, an agent in it gets the name of that outer "
+                "Implementer.",
+                "**The launch (#254).** `implementer launch` starts an "
+                "Implementer in the pane where the Developer types it. Herdr "
+                "starts an agent only in a pane whose shell is at its "
+                "prompt, so the command checks what it can, leaves a helper "
+                "process behind, and ends; the helper starts the agent. The "
+                "command makes these checks, in this order, and exits 1 "
+                "without starting anything when one fails: 1. it runs in the "
+                "primary checkout, not in a linked worktree; 2. `--kind`, "
+                "when given, equals `implementer.kind`; 3. "
+                "`HERDR_SOCKET_PATH` names a running session of the listing, "
+                "and in that session `herdr pane process-info` reports for "
+                "the pane `HERDR_PANE_ID` a shell that is among the parent "
+                "processes of the command; when the pane or the parent "
+                "processes cannot be read, or Herdr reports no shell, the "
+                "check fails; 4. no Implementer runs in another session, and "
+                "no agent with an Implementer name that works in this "
+                "repository is starting there; a session that could not be "
+                "read does not stop the launch, and the output names it; 5. "
+                "the agents of the pane's session can be listed, and a name "
+                "is free. A name of the pool is *free* when no live agent of "
+                "the pane's session has it, whatever repository that agent "
+                "works in, and no unfinished issue of this repository "
+                "(§10.2) is owned under it. The launch never gives out the "
+                "bare prefix. The helper runs `herdr agent start <name> "
+                "--kind <implementer.kind> --pane <pane-id> [-- <agent "
+                "arguments>...]`, with Herdr's own time limit, under the "
+                "first free name in the order of the pool. On "
+                "`agent_name_taken` it goes on with the next free name, and "
+                "on `agent_pane_busy` it tries again for 5 seconds, as "
+                "`reviewer launch` does. Any other failure ends it, and it "
+                "prints one line with the reason in the pane. After "
+                "`agent_not_ready` it prints nothing, because the agent has "
+                "its name and waits there for an answer, such as the trust "
+                "question. After `timeout` the program may still run in the "
+                "pane without a name, and the line says to exit it and "
+                "launch again. The exit code of the command covers the "
+                "checks only. The agent is never renamed. Nothing in the "
+                "tool stops an agent from typing the command into another "
+                "pane through Herdr, as it could run `herdr agent start` "
+                "there, so the skill says that only the Developer runs it "
+                "(§12.2 rule 1).",
+            )),
+            ("### 8.7 ", "### 8.8 ", (
+                "When the owner has exited, the Developer says “Continue "
+                "issue #N” to any Implementer, which takes the issue over "
+                "(§5.2, #254) and then goes on in the same way.",
+            )),
+            ("### 8.10 ", "## 9. ", (
+                "since #254 these include the methods `agent.list` (result "
+                "`agent_list`) and `pane.process_info` (parameter `pane_id`, "
+                "result `pane_process_info`), and the commands `herdr agent "
+                "list` and `herdr pane process-info --pane`.",
+            )),
+            ("## 9. ", "## 10. ", (
+                "| `implementer.agent_name` | string | `\"implementer\"` | "
+                "optional; `[a-z][a-z0-9_-]{0,22}`; the prefix of every "
+                "Implementer name (§3.4, #254). It has at most 23 "
+                "characters, so that every name fits Herdr's limit of 32, "
+                "and a longer one is refused with that reason. `init` writes "
+                "the default and has no option for it. The field "
+                "`implementer.agent_names` was removed: a configuration that "
+                "has it is refused, with or without `agent_name`, and the "
+                "message names this field |",
+            )),
+            ("### 10.1 ", "### 10.2 ", (
+                "`implementer launch` and `implementer name` take no `--as`: "
+                "they never reach the forge. Which Implementer calls is a "
+                "separate question, which only four commands ask (§5.2, "
+                "#254).",
+                "a check of `implementer launch` that fails, §8.2, #254; the "
+                "exit code of that launch covers its checks and not the "
+                "start of the agent);",
+                "`issue reassign` without `--to` refused because the owner "
+                "is not gone or because the record changed meanwhile (§5.2, "
+                "#254),",
+            )),
+            ("### 10.2 ", "### 10.3 ", (
+                "| Implementer | `implementer launch [--kind <kind>] "
+                "[--json] [-- <agent arguments>...]` | none | starts an "
+                "Implementer under the first free name of the pool in the "
+                "pane where the command is typed, once the command has ended "
+                "(§8.2, #254). What follows `--` reaches the agent "
+                "unchanged. Prints that the agent starts in this pane, and "
+                "each other session that could not be read; `--json` prints "
+                "`session`, `pane`, `kind`, and `unread_sessions`. Only the "
+                "Developer runs it. The exit code covers the checks only: a "
+                "start that fails prints one line in the pane | a check of "
+                "§8.2 fails (exit 1, nothing is started): a linked worktree; "
+                "`--kind` is not `implementer.kind`; the command cannot show "
+                "that it runs in the pane that the inherited variables name; "
+                "an Implementer of this repository runs or is starting in "
+                "another session; the agents of the pane's session cannot be "
+                "listed, or no name is free |",
+                "| Implementer | `implementer name` | none | finds the "
+                "Implementer in whose pane the command runs (§8.2, #254). "
+                "Prints its name, and then a line for each unfinished issue "
+                "whose owner is gone; `--json` prints `implementer`, "
+                "`session`, `pane`, and `left_unfinished`, the list of the "
+                "unfinished issues of this repository whose owner is gone "
+                "(§5.2), each with `issue`, `pr`, `worktree`, and "
+                "`implementer` (the owner). `left_unfinished` is `null`, and "
+                "the plain output says so, when a running session, or the "
+                "working directory of an agent with an owner's name, could "
+                "not be read | the command cannot show which pane is the "
+                "caller's; the agent in that pane has no name or is not an "
+                "Implementer that runs, and the message names `implementer "
+                "launch` (exit 1 each) |",
+                "Without `--to` the owner is the calling Implementer, which "
+                "the command finds as `implementer name` does, before any "
+                "forge call (§8.2, #254). `--to` names the owner instead, "
+                "for a name that the Developer gave; the command then makes "
+                "no Herdr call.",
+                "without `--to`, a takeover by the calling Implementer "
+                "(§5.2, #254), which the command finds as `implementer name` "
+                "does (§8.2); when the caller owns the issue already, it "
+                "succeeds without asking whether an owner is gone. With "
+                "`--to`, gives the issue to that Implementer and checks "
+                "neither the caller nor the present owner.",
+                "without `--to`, the caller's name cannot be found, as for "
+                "`issue start`; the owner is not gone (exit 4, naming the "
+                "owner, the session, and the agent's state); it cannot tell "
+                "whether the owner is gone, because a running session or the "
+                "working directory of an agent with the owner's name could "
+                "not be read (exit 1); the record changed while the command "
+                "checked the owner (exit 4).",
+            )),
+            ("### 10.3 ", "### 10.4 ", (
+                "The live Implementer check, the row `Implementer identity`, "
+                "passes once for each Implementer that runs (§8.2), and "
+                "names it and its session, in the order bare prefix, then "
+                "the pool (#254). For an agent that has an Implementer name "
+                "and works in this repository, it is a warning while the "
+                "agent is starting and a failure when the agent has another "
+                "kind. When none of these rows applies, it is a failure if a "
+                "running session could not be read, and otherwise one "
+                "warning that no Implementer runs. An Implementer that does "
+                "not run gets no row. When the discovery of either role "
+                "fails, no agent is read, and one warning says that the "
+                "Implementers were not checked. What the search returned "
+                "decides, and never the words of an error (REV-14 of #252).",
+            )),
+            ("### 10.4 ", "## 11. ", (
+                "`implementer name --json` gives the Implementer that name, "
+                "and under `left_unfinished` the unfinished issues whose "
+                "owner is gone, or `null` when that could not be read (§8.2, "
+                "#254).",
+            )),
+            ("### 12.1 ", "### 12.2 ", (
+                "`squad-implementer` triggers when the Developer invokes it "
+                "and says \"Let's start on issue #N\" or \"Continue issue "
+                "#N\" (#254);",
+            )),
+            ("### 12.2 `squad-implementer`: ", "### 12.3 ", (
+                "Before anything else in a session the Implementer finds out "
+                "its own name with `implementer name --json` (§8.2, #254); "
+                "when the sandbox blocks the command, rule 11 applies first. "
+                "When the command says that it cannot show which pane is the "
+                "caller's, the Implementer tells the Developer the message "
+                "and asks which Implementer it is. Only then does it use a "
+                "name that the Developer gives: it passes that name as "
+                "`--to` to `issue start` and `issue reassign`, and before "
+                "`issue reassign`, which then does not check whether the "
+                "present owner still runs, it asks the Developer that. When "
+                "the command says that the agent has no name or is not an "
+                "Implementer, it reports the message and waits, because the "
+                "Developer launches it again. Only the Developer runs "
+                "`implementer launch`. The Implementer never takes its name "
+                "from a Herdr variable, the configuration, or an ownership "
+                "record. When `left_unfinished` names issues, it names them "
+                "to the Developer in its first reply; when it is `null`, it "
+                "says that a Herdr session could not be read; it goes on in "
+                "both cases. It acts only on an issue or a pull request "
+                "whose owner (§5.2) is its own name: before its first action "
+                "in a session on an existing pull request or a started "
+                "issue, and on every handoff, it compares `implementer` in "
+                "`status --json` or `issue view --json` with its own name, "
+                "and when they differ, or when the value is `null`, it says "
+                "so and stops. When the Developer says “Continue issue #N” "
+                "and the Implementer does not own that issue, it takes the "
+                "issue over with `issue reassign --as implementer --issue "
+                "<N>`, without `--to` unless the Developer gave it its name. "
+                "When the command refuses, it reports the message and "
+                "changes nothing. Then it works in the worktree that the "
+                "command prints. When the issue has a pull request, it goes "
+                "on as on “check the PR” (rule 5). When it has none, it "
+                "looks first at what the earlier owner left: the commits, "
+                "the uncommitted changes, and the issue scratch directory; "
+                "and it asks in one message what the Developer decided about "
+                "the issue with that owner and whether the Developer keeps "
+                "the merge, because nothing records that yet. Meanwhile it "
+                "goes on with work that the answer does not change, except "
+                "that a lasting effect that no record decides still waits "
+                "for the answer before coding. “Continue issue #N” is not "
+                "itself a merge instruction: until the Developer has "
+                "answered, the Implementer records none after `pr create` "
+                "(rule 2), and then it quotes the answer. It runs `issue "
+                "reassign` with `--to <name>`, which moves an issue even "
+                "while its owner runs, only on the Developer's explicit "
+                "instruction; when an error names `issue reassign`, or says "
+                "that a pull request has no owner, that a record is not "
+                "valid, or that the owner does not run, it reports the error "
+                "and waits.",
+                "add `--to` only as rule 1 says (#254);",
+            )),
+            ("### 13.2 ", "### 13.3 ", (
+                "`magi-squad implementer name`, `magi-squad issue start` and "
+                "`magi-squad issue reassign` without `--to` (#254),",
+            )),
+            ("## 14. ", "## 15. ", (
+                "| Pull request without an owner (#128, #254) | No record or "
+                "more than one names it, for example because its worktree "
+                "was removed. The command that needs the owner exits 1 and "
+                "changes nothing (§5.2). No command repairs it: the error "
+                "lists the files found and the Developer inspects the "
+                "worktrees. A review or stop that could not be handed off is "
+                "on the PR, as after a lost prompt |",
+                "| Owner that has exited (#254) | `reviewer launch`, "
+                "`reviewer adopt`, and both handoffs exit 1, because the "
+                "owner does not run, and change nothing; a review or stop is "
+                "on the PR. The issue keeps its worktree, and its owner's "
+                "name is not given to another Implementer. The Developer "
+                "says “Continue issue #N” to any Implementer, which takes "
+                "the issue over with `issue reassign` (§5.2). `implementer "
+                "name` lists such issues to every Implementer |",
+                "Until then the issue belongs to the bare prefix (§5.2, "
+                "#254) |",
+            )),
+        ):
+            with self.subTest(section=start):
+                self.assert_each(parts, section(self.spec, start, end))
+
+    def test_the_other_documents_state_it(self) -> None:
+        for path, parts in (
+            ("README.md", (
+                "Start your interactive Implementer inside Herdr, in a shell "
+                "pane in the consuming repository's primary checkout. Once "
+                "`magi-squad init` below has created the configuration, type "
+                "in that pane:",
+                "The agent starts in the same pane as soon as the command "
+                "has ended, with the kind `implementer.kind` and under the "
+                "first free name: `implementer-alfa`, `implementer-bravo`, "
+                "and so on to `implementer-zulu`. A name is free when no "
+                "live agent of the Herdr session has it and no unfinished "
+                "issue of this repository is owned under it. "
+                "`implementer.agent_name` (default `implementer`, at most 23 "
+                "characters) sets the part before the hyphen. Native agent "
+                "arguments go after `--`, and `--kind codex` or `--kind "
+                "claude` makes the command refuse when the repository is "
+                "configured for the other kind. The exit code covers the "
+                "checks before the start only: when the start itself fails, "
+                "one line in the pane says why.",
+                "The agent keeps its name until it exits, also through a new "
+                "agent session (`/new`). Restart an Implementer only with "
+                "the launch command. An agent that you start again by typing "
+                "`codex` or `claude` has no name: it cannot work as an "
+                "Implementer, its issues look as if their owner had exited, "
+                "and another Implementer could take them over while it still "
+                "edits their files. A name given with `herdr agent rename` "
+                "does not help, because Herdr clears it when the agent "
+                "begins a new session.",
+                "When the launch refuses and you cannot remove the cause, "
+                "start the agent by hand. Choose a name of that list which "
+                "no live agent and no unfinished issue has. Herdr starts an "
+                "agent only in a pane whose shell is at its prompt, so run "
+                "the command from another shell, with the kind (`codex` or "
+                "`claude`) and the ID of the agent's pane, which that pane's "
+                "shell holds in `$HERDR_PANE_ID`: ```bash herdr agent start "
+                "implementer-alfa --kind codex --pane <pane-id>",
+                "Several Implementers can work in one repository at the same "
+                "time, each on its own issues, branches, and pull requests. "
+                "Launch each one in its own pane of the same Herdr session. "
+                "All of them have the same kind and share the one "
+                "Implementer account. Begin a new agent session (`/new`) in "
+                "the pane for each issue. The Implementer whose name is "
+                "recorded for an issue is its owner: requests for a review "
+                "name the owner, and results go to it. A started issue "
+                "without a recorded owner, such as one that was started "
+                "before v1.0.0, belongs to the *bare prefix*, which is "
+                "`implementer.agent_name` without a word. An agent with that "
+                "name still counts as an Implementer, but the launch never "
+                "gives the name out.",
+                "Each Implementer finds out its own name with `magi-squad "
+                "implementer name`. When the command cannot show which pane "
+                "is the agent's own, for example because the agent's sandbox "
+                "hides the process list, the Implementer asks you for its "
+                "name.",
+                "Herdr can run several named sessions. Magi Squad finds the "
+                "one running session in which at least one Implementer runs: "
+                "an agent with such a name and the configured kind that "
+                "works inside this repository. It sends every Herdr call "
+                "there, whatever session the calling process inherited. "
+                "Commands that need Herdr refuse when no session or more "
+                "than one matches, so keep all Implementers of a repository "
+                "in one session; the launch refuses when one runs in another "
+                "session. `doctor` names the session it found, and its "
+                "“Herdr Implementer session” row warns when no Implementer "
+                "runs. It has one “Implementer identity” row for each "
+                "Implementer that runs, and one warning when none does.",
+                "- An Implementer that runs under the configured name goes "
+                "on, and so do its open pull requests. A new one gets a name "
+                "such as `implementer-alfa`. - After that Implementer has "
+                "exited, the next launch gives such a name. Say “Continue "
+                "issue #N” to the new Implementer for each open issue. Look "
+                "yourself for issues that were started before and have no "
+                "pull request: nothing lists them. - An "
+                "`implementer.agent_name` of more than 23 characters must be "
+                "shortened; until then every command refuses the "
+                "configuration. Exit the Implementer first and launch it "
+                "again afterwards. Each of its open issues then needs "
+                "“Continue issue #N”.",
+                "say “Let's start on issue #42” (use your issue number). The "
+                "Implementer first finds out its own name, and tells you "
+                "which unfinished issues other Implementers that have exited "
+                "left behind. Later instructions about the pull request, "
+                "such as “check the PR”, go to its owner. When the owner has "
+                "exited, say “Continue issue #42” to any Implementer: it "
+                "takes the issue over with its worktree and its pull "
+                "request. When the issue has no pull request yet, the new "
+                "owner asks what you had decided about it, and whether you "
+                "keep the merge, because nothing records that.",
+                "When the owner has exited, say **“Continue issue #N”** to "
+                "any Implementer, with the issue's number. It takes the "
+                "issue over, which works only while no agent with the "
+                "owner's name works in this repository. To move an issue "
+                "whose owner still runs, tell an Implementer to run `issue "
+                "reassign` with `--to` and the new owner's name.",
+                "| 1 | Validation, Git, forge, or Herdr failure; also a PR "
+                "without an owner, an owner that does not run, an "
+                "Implementer whose own name cannot be found, or a check of "
+                "`implementer launch` that fails | Read the error and "
+                "recheck state before retrying. When the owner has exited, "
+                "say “Continue issue #N” to any Implementer. A PR has no "
+                "owner when no ownership record or more than one names it: "
+                "inspect the worktrees that the error lists. |",
+                "Until a missing ownership record is written, the issue "
+                "belongs to the bare prefix; `issue reassign` writes it, and "
+                "leaves one that is not valid alone. |",
+                "`issue reassign` without `--to` refused because the owner "
+                "has not exited or the record changed meanwhile,",
+                "| `implementer launch`, `implementer name` | Start an "
+                "Implementer under a free name in the Herdr pane where you "
+                "type the command; print the name of the Implementer that "
+                "runs the command, and the unfinished issues whose owner has "
+                "exited. Neither calls the forge. |",
+                "| `issue start`, `issue reassign` | Create the worktree and "
+                "branch of an issue and record which Implementer owns it; "
+                "take over an issue whose owner has exited, or, with `--to`, "
+                "record another owner. Implementer only; neither writes to "
+                "the forge. |",
+            )),
+            ("GLOSSARY.md", (
+                "**Implementer name**: The name under which an Implementer "
+                "runs: the *bare prefix*, which the configuration sets "
+                "(`implementer` by default), or the prefix, a hyphen, and "
+                "one word of the pool from `alfa` to `zulu`. The launch "
+                "gives out only names of the second kind, and an agent keeps "
+                "its name until it exits.",
+                "**Owner**: The Implementer that an issue and its pull "
+                "request belong to, by the name in the ownership record of "
+                "the issue's worktree. A started issue whose record holds no "
+                "name, or that has no record, belongs to the bare prefix; a "
+                "pull request that no record names has no owner. Review "
+                "requests name the owner, and only the owner receives the "
+                "results and acts on them.",
+                "**Takeover**: An Implementer becomes the owner of a started "
+                "issue whose owner is gone, which means that no live agent "
+                "with the owner's name works in this repository. The "
+                "Developer asks for it with “Continue issue #N”.",
+            )),
+            ("docs/magi-squad-example.md", (
+                "The Implementer finds out its own name, here "
+                "`implementer-alfa`, and reads the issue: ```sh magi-squad "
+                "implementer name --json magi-squad issue view --issue 42 "
+                "--json",
+                "The command finds the name of the Implementer that calls "
+                "it. Only when it cannot show which pane is the agent's own "
+                "does the Implementer ask the Developer for its name, and "
+                "add it, for example `--to implementer-alfa`. When this "
+                "Implementer exits before the work is done, the Developer "
+                "says “Continue issue #42” to another one, which takes the "
+                "issue over with `magi-squad issue reassign --as implementer "
+                "--issue 42`.",
+            )),
+        ):
+            with self.subTest(path=path):
+                self.assert_each(parts, flat(
+                    (PROJECT_ROOT / path).read_text()))
+
+    def test_the_shell_helper_launches_an_implementer(self) -> None:
+        self.assertIn(
+            "hagent() {\n"
+            "  local name=\"$1\"\n"
+            "  local kind=\"$2\"\n"
+            "  shift 2\n"
+            "  if [[ \"$name\" == implementer ]]; then\n"
+            "    magi-squad implementer launch --kind \"$kind\" -- \"$@\"\n"
+            "    return\n"
+            "  fi\n"
+            "  herdr agent start \"$name\" \\\n"
+            "    --kind \"$kind\" \\\n"
+            "    --pane \"$HERDR_PANE_ID\" \\\n"
+            "    -- \"$@\" \\\n"
+            "    >/tmp/herdr-agent-start-\"$name\".log 2>&1 &!\n"
+            "}\n", (PROJECT_ROOT / "README.md").read_text())
+
+    def test_no_document_keeps_the_rules_of_before(self) -> None:
+        # The history (§20) and the row of the removed field name them.
+        rules = section(self.spec, "# Magi Squad", "## 20. Decision History")
+        for path, text in (
+            ("specification", rules),
+            *((path, flat((PROJECT_ROOT / path).read_text())) for path in (
+                "README.md", "GLOSSARY.md", "docs/magi-squad-example.md")),
+        ):
+            for old in (
+                "configured Implementer name", "several configured names",
+                "one configured name", "You are implementer",
+                "several names configured", "implementer-b.",
+                "No command asks who is calling",
+            ):
+                with self.subTest(path=path, old=old):
+                    self.assertNotIn(old, text)
+
+    def test_the_provenance_map_and_the_history_record_it(self) -> None:
+        rows = [line for line in self.spec_raw.splitlines()
+                if line.startswith("| [§") and "issues/254)" in line]
+        self.assertEqual(
+            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
+            LAUNCH_ROWS)
+        for row in rows:
+            with self.subTest(row=row[:20]):
+                self.assertTrue(row.endswith(
+                    launch_link("§20").removeprefix(", ") + " |"))
+        self.assert_each((
+            "The Developer made the decisions on 2026-12-25 and 2026-12-28.",
+            "A name that shows the issue, and a pool that can be configured, "
+            "were not chosen.",
+            "A new tab, which would return the result directly, was not "
+            "chosen.",
+            "That an issue without a record has no owner, so that `pr "
+            "create` refuses it, was not chosen.",
+            "a check in more commands was not chosen.",
+            "That `issue start` refuses while the owner of any unfinished "
+            "issue is gone was not chosen.",
+            "Thirteenth, a prefix has at most 23 characters, because Herdr "
+            "allows a name 32, and the launch works only in the primary "
+            "checkout.",
+            "These limits remain. An owner that was started again by hand "
+            "has no name and looks gone, so two agents can come to edit one "
+            "worktree. In the two rare cases that §8.2 describes, the "
+            "own-name command gives a wrong name. An issue that was started "
+            "before v1.0.0 and has no pull request has no record, so no "
+            "command lists it.",
+            "The PR waits for the Developer's review under items 3 and 5 of "
+            "the review-before-merge rule, because it changes what an agent "
+            "may do without asking and refuses some configurations that "
+            "v0.10.0 accepts.",
+        ), section(
+            section(self.spec, "## 20. Decision History", "# Appendix A"),
+            "**An Implementer takes a free name when it is launched in "
+            "v1.0.0.**", "\0"))
 
 
 class CheckpointSkillTests(unittest.TestCase):
@@ -5765,7 +6462,8 @@ class CheckpointSkillTests(unittest.TestCase):
                 destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
                 self.assertTrue(row.endswith(
                     (" | " + link.removeprefix(", ") if alone else link)
-                    + lasting_link(destination) + " |"))
+                    + lasting_link(destination)
+                    + launch_link(destination) + " |"))
         entry = section(
             section(self.spec, "## 20. Decision History", "# Appendix A"),
             "**The review budget is extended once without asking in "
@@ -6236,7 +6934,9 @@ class LastingEffectSkillTests(unittest.TestCase):
             + link.removeprefix(", ") + " |")
         for row in rows[1:]:
             with self.subTest(row=row[:20]):
-                self.assertTrue(row.endswith(link + " |"))
+                destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
+                self.assertTrue(row.endswith(
+                    link + launch_link(destination) + " |"))
         self.assert_each((
             "The Developer made eight decisions, the first on 2026-12-26 and "
             "the others on 2026-12-27.",

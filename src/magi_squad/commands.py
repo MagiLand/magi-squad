@@ -1126,10 +1126,8 @@ def create_pr(
     if not pushed or pushed.split()[0] != head:
         raise GateError("branch HEAD has not been pushed to origin")
     from .merging import implementation_identity, record_implementation
-    from .owners import issue_owner
 
     # Refused before any forge write, the hold label's repair included.
-    issue_owner(repository, issue)
     metadata, identity = implementation_identity(repository, issue, branch)
     label = find_hold_label(repository, forge)
     rerun = rerun or "the same pr create command again"

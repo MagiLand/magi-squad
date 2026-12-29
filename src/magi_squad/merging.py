@@ -232,11 +232,10 @@ def implementation_identity(
         raise RetainedError(f"run pr create from the issue worktree: {path}")
     metadata = implementation_metadata(repository, path, branch)
     if not entry_remains(metadata):
-        names = repository.configuration.implementer.agent_names
-        if len(names) != 1:
-            raise MagiSquadError(f"no ownership record: {metadata}")
+        # Without a record the issue belongs to the bare prefix (§5.2).
         return metadata, new_implementation(
-            repository, path, branch, issue, names[0]
+            repository, path, branch, issue,
+            repository.configuration.implementer.agent_name,
         )
     owner = read_implementation(repository, metadata)
     if owner["branch"] != branch:

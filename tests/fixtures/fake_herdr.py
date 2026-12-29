@@ -15,6 +15,7 @@ import sys
 args = sys.argv[1:]
 methods = {
     "agent.get": "AgentTarget",
+    "agent.list": "EmptyParams",
     "agent.prompt": "AgentPromptParams",
     "agent.start": "AgentStartParams",
     "worktree.open": "WorktreeOpenParams",
@@ -22,6 +23,7 @@ methods = {
     "workspace.get": "WorkspaceTarget",
     "workspace.close": "WorkspaceCloseParams",
     "session.snapshot": "EmptyParams",
+    "pane.process_info": "PaneProcessInfoParams",
 }
 fields = {
     "AgentTarget": ["target"],
@@ -32,15 +34,18 @@ fields = {
     "WorkspaceTarget": ["workspace_id"],
     "WorkspaceCloseParams": ["workspace_id"],
     "EmptyParams": [],
+    "PaneProcessInfoParams": ["pane_id"],
 }
 results = [
     "agent_info",
+    "agent_list",
     "agent_prompted",
     "agent_started",
     "session_snapshot",
     "worktree_opened",
     "worktree_removed",
     "workspace_info",
+    "pane_process_info",
     "ok",
 ]
 missing = os.environ.get("FAKE_HERDR_SCHEMA_MISSING")
@@ -142,29 +147,44 @@ def workspace(ident):
     return next(w for w in model["workspaces"] if w["workspace_id"] == ident)
 
 
-def agent(name):
+def agents():
+    """Every live agent: the placed ones, then those that were started."""
     if os.environ.get("FAKE_HERDR_MISSING_AGENT"):
-        return None
+        return []
     # ``implementer`` places the Implementer: false removes it, an object
-    # sets its name, kind and cwd. Only the default session has one unless a
-    # further session configures its own. ``implementers`` lists several
-    # such objects, which take the place of the one.
+    # sets its name, kind, cwd, status and pane. A null name is an agent
+    # that nobody named, and a null kind one that is starting. Only the
+    # default session has one unless a further session configures its own.
+    # ``implementers`` lists several such objects, which take the place of
+    # the one.
     specs = settings.get("implementers", [
         settings.get("implementer", {} if model is root else False)
     ])
+    placed = []
     for spec in specs:
-        if isinstance(spec, dict) and name == spec.get("name", "implementer"):
-            return {
+        if isinstance(spec, dict):
+            name = spec.get("name", "implementer")
+            placed.append({
                 "name": name,
                 "agent": spec.get(
                     "kind", settings.get("implementer_kind", "codex")
                 ),
                 "cwd": spec.get("cwd", os.getcwd()),
-                "agent_status": "working",
-                "pane_id": f"{name}-pane",
+                "agent_status": spec.get("status", "working"),
+                "pane_id": spec.get("pane", f"{name}-pane"),
                 "terminal_id": f"{name}-terminal",
-            }
-    return next((a for a in model["agents"] if a["name"] == name), None)
+            })
+    return placed + model["agents"]
+
+
+def listed(value):
+    """An agent as ``agent list`` shows it. Herdr always reports the pane,
+    which a test that puts an agent into the model may leave out."""
+    return {"pane_id": f"{value['name']}-pane", **value}
+
+
+def agent(name):
+    return next((a for a in agents() if a["name"] == name), None)
 
 
 def forget(ident):
@@ -174,7 +194,7 @@ def forget(ident):
 
 socket_command = "--help" not in args and (
     args == ["api", "snapshot"]
-    or args[:1] in (["agent"], ["worktree"], ["workspace"])
+    or args[:1] in (["agent"], ["pane"], ["worktree"], ["workspace"])
 )
 if args == ["--version"]:
     print("herdr fixture-discovery")
@@ -278,6 +298,23 @@ elif args[:2] == ["agent", "get"]:
     if value is None:
         failure("agent_not_found", "missing")
     response("agent_info", agent=value)
+elif args == ["agent", "list"]:
+    # ``agent_list_failure`` is the text of a listing that fails, and
+    # ``agent_list`` the value of one that is malformed.
+    if settings.get("unreachable"):
+        failure("unreachable", "fixture Herdr is unreachable")
+    if "agent_list_failure" in settings:
+        failure("list_failed", settings["agent_list_failure"])
+    response("agent_list", agents=settings.get(
+        "agent_list", [listed(a) for a in agents()]))
+elif args[:2] == ["pane", "process-info"]:
+    # ``shells`` maps a pane to the process ID of its shell, or to null,
+    # which Herdr's schema allows.
+    shells = settings.get("shells", {})
+    if option("--pane") not in shells:
+        failure("pane_not_found", "missing")
+    response("pane_process_info", process_info={
+        "pane_id": option("--pane"), "shell_pid": shells[option("--pane")]})
 elif args[:2] == ["worktree", "open"]:
     if settings.get("open_failure"):
         failure("open_failed", "fixture open failed")
@@ -335,6 +372,9 @@ elif args[:2] == ["agent", "start"]:
     if settings.get("start_busy", 0) > 0:
         settings["start_busy"] -= 1
         failure("agent_pane_busy", "fixture shell is still starting")
+    # ``taken_names``: names that another start took after the listing.
+    if args[2] in settings.get("taken_names", []) or agent(args[2]):
+        failure("agent_name_taken", f"agent name {args[2]} is already used")
     pane = next(p for p in model["panes"] if p["pane_id"] == option("--pane"))
     if settings.get("start_failure"):
         failure("agent_start_failed", "fixture agent exited during startup")

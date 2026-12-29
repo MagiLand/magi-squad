@@ -1,6 +1,6 @@
 ---
 name: squad-implementer
-description: "Implement an issue through the Magi Squad PR review loop when the Developer invokes this skill and says \"Let's start on issue #N\". Resume on its REVIEW_RESULT or STOPPED handoff, or an explicit instruction to check that PR."
+description: "Implement an issue through the Magi Squad PR review loop when the Developer invokes this skill and says \"Let's start on issue #N\" or \"Continue issue #N\". Resume on its REVIEW_RESULT or STOPPED handoff, or an explicit instruction to check that PR."
 ---
 
 # Squad implementer
@@ -92,29 +92,49 @@ Every forge mutation below uses `--as implementer`; the CLI handles identity.
 
 ## 1. Read the issue as the Task
 
-First know your own name. The configured Implementer names are
-`implementer.agent_name`, or the list `implementer.agent_names`, in
-`.agent-squad/config.json` of the primary checkout. With one configured name,
-that is your name. With several, the Developer's start message gives it, for
-example “Let's start on issue #42. You are implementer-b.” When the message
-does not, ask the Developer before you do anything else. Never take your name
-from a Herdr variable, because a harness can hand a command the variables of
-another pane.
+First find out your own name: run `magi-squad implementer name --json` before
+anything else in a session, and take `implementer` from its output. When the
+sandbox blocks the command, section 11 applies first. When the command says
+that it cannot show which pane is yours, tell the Developer its message and ask
+which Implementer you are. Only then use a name that the Developer gives you:
+pass it as `--to` to `issue start` and `issue reassign`. With `--to`, `issue
+reassign` does not check whether the present owner still runs, so ask the
+Developer that first. When the command says that you have no name or are not an
+Implementer, report its message and wait: the Developer launches you again.
+Only the Developer runs `magi-squad implementer launch`. Never take your name
+from a Herdr variable, the configuration, or an ownership record. When
+`left_unfinished` in the output names issues, name them to the Developer in
+your first reply. When it is `null`, say that a Herdr session could not be
+read. Go on in both cases.
 
 The owner of an issue or a pull request is the Implementer that `implementer`
-names in `issue view --json` or `status --json`. With several names, act only
-on an issue or a pull request whose owner is your own name. Before your first
-action in a session on an existing pull request or a started issue, and on
-every handoff, compare the owner with your own name. When they differ, say so
-and stop. When the value is `null`, ask the Developer who the owner is. An
-issue that has not started has no owner yet: `issue start` (section 2) makes
-you its owner.
+names in `issue view --json` or `status --json`. Act only on an issue or a pull
+request whose owner is your own name. Before your first action in a session on
+an existing pull request or a started issue, and on every handoff, compare the
+owner with your own name. When they differ, or when the value is `null`, say so
+and stop. An issue that has not started has no owner yet: `issue start`
+(section 2) makes you its owner.
 
-Run `magi-squad issue reassign --as implementer --issue <N> --to <name>`,
-which changes the owner, only on the Developer's explicit instruction. When a
-command's error names `issue reassign`, or says that a pull request has no
-owner, that an ownership record is not valid, or that the owner does not run,
-report the error to the Developer and wait.
+When the Developer says “Continue issue #N” and you do not own that issue, take
+it over with `magi-squad issue reassign --as implementer --issue <N>`. Leave
+out `--to`, unless the Developer gave you your name: then do as the first
+paragraph says. When the command refuses, report its message and change
+nothing. Then work in the worktree that it prints. When the issue has a pull
+request, go on as on “check the PR” (section 5). When it has none, look first
+at what the earlier owner left: the commits, the uncommitted changes, and the
+issue scratch directory. Nothing records yet what the Developer told that
+owner, so ask in one message what they decided about the issue and whether they
+keep the merge. Go on meanwhile with work that the answer does not change. When
+the check for lasting effects below finds one that no record decides, wait for
+the answer before coding, as it says. “Continue issue #N” is not itself a merge
+instruction: until the Developer has answered, record none after `pr create`
+(section 2), and then quote the answer.
+
+Run `issue reassign` with `--to <name>`, which moves an issue even while its
+owner runs, only on the Developer's explicit instruction. When a command's
+error names `issue reassign`, or says that a pull request has no owner, that an
+ownership record is not valid, or that the owner does not run, report the error
+to the Developer and wait.
 
 Run `magi-squad issue view --issue <N> --json`; read its title, body, labels,
 and comments. The issue is the Task when it is open, states what to build and
@@ -234,18 +254,19 @@ section 2 says for a Task the Developer approved, without asking again.
 Otherwise present the Task once, as above.
 
 Before coding ask only about a question the issue leaves open that would
-change the result. There are two exceptions: the question about a criterion and
-the question about a lasting effect, when a check above calls for them. Record
-interpretations that do not change it under “Design decisions” in the report,
-where the Reviewer checks them. Create the issue scratch directory when needed
-for reports and other file inputs.
+change the result. There are three exceptions: the question about a criterion
+and the question about a lasting effect, when a check above calls for them, and
+the question after a takeover, which the paragraph on “Continue issue #N” above
+asks for. Record interpretations that do not change it under “Design decisions”
+in the report, where the Reviewer checks them. Create the issue scratch
+directory when needed for reports and other file inputs.
 
 ## 2. Implement and publish
 
 Use the primary checkout and configured paths reported by `issue view`.
 Create the dedicated `<worktree_root>/issue-<N>` worktree with
 `magi-squad issue start --as implementer --issue <N> --branch <branch>
---json`. With several configured names, add `--to` with your own name. The
+--json`. Add `--to` only as section 1 says. The
 command creates the worktree on that new branch from the fetched configured
 base branch and records you as the owner. Follow the consuming repository's
 branch naming policy, defaulting to `<type>/issue-<N>-<slug>`. When the command

@@ -54,33 +54,57 @@ Code. `--codex` selects the copies only; `--claude` selects the links only.
 An existing differing file or link is refused. Inspect the difference before
 using `--force` to replace it. Installation does not install `code-review`.
 
-Start your interactive Implementer inside Herdr in the consuming repository's
-primary checkout. Its live agent name must match `implementer.agent_name`
-(default `implementer`) and its kind must match `implementer.kind`.
-Start it with `herdr agent start`, which gives it that name: a name given with
-`herdr agent rename` to an agent you launched by hand is cleared when the agent
-begins a new session (`/new`), while an agent started with `agent start` keeps
-its name.
-
-Open a shell pane in the primary checkout; its shell holds the pane ID in
-`$HERDR_PANE_ID`. Herdr starts an agent only in a pane whose shell is at its
-prompt, so run the command from another shell, substituting the configured name,
-the kind (`codex` or `claude`), and that pane ID:
+Start your interactive Implementer inside Herdr, in a shell pane in the
+consuming repository's primary checkout. Once `magi-squad init` below has
+created the configuration, type in that pane:
 
 ```bash
-herdr agent start implementer --kind codex --pane <pane-id>
+magi-squad implementer launch
 ```
 
-Native agent arguments go after `--`. To start the agent from its own pane,
-detach the start call. For example, this optional zsh helper starts the agent
-in the calling pane, passes any further arguments to the agent after `--`, and
-detaches the start call with its output in a log file:
+The agent starts in the same pane as soon as the command has ended, with the
+kind `implementer.kind` and under the first free name: `implementer-alfa`,
+`implementer-bravo`, and so on to `implementer-zulu`. A name is free when no
+live agent of the Herdr session has it and no unfinished issue of this
+repository is owned under it. `implementer.agent_name` (default `implementer`,
+at most 23 characters) sets the part before the hyphen. Native agent arguments
+go after `--`, and `--kind codex` or `--kind claude` makes the command refuse
+when the repository is configured for the other kind. The exit code covers the
+checks before the start only: when the start itself fails, one line in the pane
+says why.
+
+The agent keeps its name until it exits, also through a new agent session
+(`/new`). Restart an Implementer only with the launch command. An agent that you
+start again by typing `codex` or `claude` has no name: it cannot work as an
+Implementer, its issues look as if their owner had exited, and another
+Implementer could take them over while it still edits their files. A name given
+with `herdr agent rename` does not help, because Herdr clears it when the agent
+begins a new session.
+
+When the launch refuses and you cannot remove the cause, start the agent by
+hand. Choose a name of that list which no live agent and no unfinished issue
+has. Herdr starts an agent only in a pane whose shell is at its prompt, so run
+the command from another shell, with the kind (`codex` or `claude`) and the ID
+of the agent's pane, which that pane's shell holds in `$HERDR_PANE_ID`:
+
+```bash
+herdr agent start implementer-alfa --kind codex --pane <pane-id>
+```
+
+This optional zsh helper starts an Implementer with the launch command, and any
+other agent in the calling pane under the name that you give. It passes further
+arguments to the agent after `--`; for another agent it detaches the start call,
+with its output in a log file:
 
 ```zsh
 hagent() {
   local name="$1"
   local kind="$2"
   shift 2
+  if [[ "$name" == implementer ]]; then
+    magi-squad implementer launch --kind "$kind" -- "$@"
+    return
+  fi
   herdr agent start "$name" \
     --kind "$kind" \
     --pane "$HERDR_PANE_ID" \
@@ -89,39 +113,32 @@ hagent() {
 }
 ```
 
-Running `hagent implementer codex` in that pane starts the default
-Implementer there.
+Running `hagent implementer codex` in a pane launches an Implementer there.
 
 Several Implementers can work in one repository at the same time, each on its
-own issues, branches, and pull requests. In `.agent-squad/config.json`, which
-`magi-squad init` below creates, replace `implementer.agent_name` with the list
-`implementer.agent_names`; give exactly one of the two fields:
+own issues, branches, and pull requests. Launch each one in its own pane of the
+same Herdr session. All of them have the same kind and share the one
+Implementer account. Begin a new agent session (`/new`) in the pane for each
+issue. The Implementer whose name is recorded for an issue is its owner:
+requests for a review name the owner, and results go to it. A started issue
+without a recorded owner, such as one that was started before v1.0.0, belongs to
+the *bare prefix*, which is `implementer.agent_name` without a word. An agent
+with that name still counts as an Implementer, but the launch never gives the
+name out.
 
-```json
-"implementer": {
-  "agent_names": ["implementer-a", "implementer-b"],
-  "kind": "codex",
-  "forge_account": "<login>"
-}
-```
-
-All of them have the same kind and share the one Implementer account. Start
-each one in its own pane of the same Herdr session, with the command above and
-its own name. A name is permanent; begin a new agent session (`/new`) in the
-pane for each issue. The Implementer whose name is recorded for an issue is
-its owner: requests for a review name the owner, and results go to it. When you add
-a name, an issue keeps the owner in its record as long as that name stays
-configured. An issue without a recorded owner, such as one that was started
-before v1.0.0, needs `magi-squad issue reassign`: tell an Implementer to run it.
+Each Implementer finds out its own name with `magi-squad implementer name`. When
+the command cannot show which pane is the agent's own, for example because the
+agent's sandbox hides the process list, the Implementer asks you for its name.
 
 Herdr can run several named sessions. Magi Squad finds the one running
-session in which at least one agent has a configured name and the kind and
-works inside this repository, and sends every Herdr call there, whatever
-session the calling process inherited. Commands that need Herdr refuse when no
-session or more than one matches, so keep all Implementers of a repository in
-one session; `doctor` names the session it found, its “Herdr Implementer
-session” row warns when no running session holds one of the names, and it has
-one “Implementer identity” row for each name.
+session in which at least one Implementer runs: an agent with such a name and
+the configured kind that works inside this repository. It sends every Herdr call
+there, whatever session the calling process inherited. Commands that need Herdr
+refuse when no session or more than one matches, so keep all Implementers of a
+repository in one session; the launch refuses when one runs in another session.
+`doctor` names the session it found, and its “Herdr Implementer session” row
+warns when no Implementer runs. It has one “Implementer identity” row for each
+Implementer that runs, and one warning when none does.
 
 Then initialize, substituting the two account names:
 
@@ -314,6 +331,20 @@ new one is installed also removes that command.
    skills when a session starts, and run `magi-squad doctor` in each
    repository that uses the tool.
 
+The names of the Implementers change in `v1.0.0`, because the launch command
+gives them out:
+
+- An Implementer that runs under the configured name goes on, and so do its open
+  pull requests. A new one gets a name such as `implementer-alfa`.
+- After that Implementer has exited, the next launch gives such a name. Say
+  “Continue issue #N” to the new Implementer for each open issue. Look yourself
+  for issues that were started before and have no pull request: nothing lists
+  them.
+- An `implementer.agent_name` of more than 23 characters must be shortened;
+  until then every command refuses the configuration. Exit the Implementer
+  first and launch it again afterwards. Each of its open issues then needs
+  “Continue issue #N”.
+
 The command `agent-squad` stays as an alias of `magi-squad` in `v1.0.0` and is
 removed in the release after it. The Python package has no alias:
 `python -m agent_squad` no longer works.
@@ -328,11 +359,14 @@ configured repository name ([Project identifier](docs/events.md#project-identifi
 ## Work through an issue
 
 Invoke `$squad-implementer` in Codex or `/squad-implementer` in Claude Code and
-say “Let's start on issue #42” (use your issue number). When several
-Implementers are configured, also say which one the agent in that pane is:
-“Let's start on issue #42. You are implementer-b.” Without the name it asks.
+say “Let's start on issue #42” (use your issue number). The Implementer first
+finds out its own name, and tells you which unfinished issues other Implementers
+that have exited left behind.
 Later instructions about the pull request, such as “check the PR”, go to its
-owner.
+owner. When the owner has exited, say “Continue issue #42” to any Implementer:
+it takes the issue over with its worktree and its pull request. When the issue
+has no pull request yet, the new owner asks what you had decided about it, and
+whether you keep the merge, because nothing records that.
 
 1. The Implementer reads the issue, including comments. An open, specified
    issue with acceptance criteria and no blocking triage labels becomes the
@@ -568,8 +602,11 @@ the Reviewer in its review worktree and to the Implementer elsewhere.
 
 If the workflow appears stalled, tell the Implementer **“check the PR”**. With
 several Implementers, tell the PR's owner, which `status` reports as
-`implementer`; any other one refuses. When the owner is gone, tell another
-Implementer to take the issue over with `issue reassign`. To give up an issue
+`implementer`; any other one refuses. When the owner has exited, say
+**“Continue issue #N”** to any Implementer, with the issue's number. It takes the
+issue over, which works only while no agent with the owner's name works in this
+repository. To move an issue whose owner still runs, tell an Implementer to run
+`issue reassign` with `--to` and the new owner's name. To give up an issue
 before its merge, tell its owner to remove the issue worktree; until then the
 issue counts as unfinished.
 The Implementer reconstructs the next action through `status`; terminal recollection is
@@ -607,10 +644,10 @@ The flag is unsupported on GitHub. Never discard a person's work implicitly.
 | Exit | Meaning | Next step |
 | --- | --- | --- |
 | 0 | Success | Follow the reported next action. |
-| 1 | Validation, Git, forge, or Herdr failure; with several Implementers, also an issue or a PR without an owner, or an owner that does not run | Read the error and recheck state before retrying. For a missing owner, follow the error: it names `issue reassign` when that repairs it. |
+| 1 | Validation, Git, forge, or Herdr failure; also a PR without an owner, an owner that does not run, an Implementer whose own name cannot be found, or a check of `implementer launch` that fails | Read the error and recheck state before retrying. When the owner has exited, say “Continue issue #N” to any Implementer. A PR has no owner when no ownership record or more than one names it: inspect the worktrees that the error lists. |
 | 2 | Command usage error | Correct the arguments. |
-| 3 | Resources retained or a partial step needs attention, such as an issue worktree without its ownership record, or an ownership record that is not valid | Inspect the reported paths/pane; preserve them until resolved. `issue reassign` writes a missing ownership record and leaves one that is not valid alone. |
-| 4 | Protocol gate refused the action, `issue start` refused a blocked issue or an Implementer that owns an unfinished one, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, or finish the unfinished issue or accept it with `--accept-unfinished`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
+| 3 | Resources retained or a partial step needs attention, such as an issue worktree without its ownership record, or an ownership record that is not valid | Inspect the reported paths/pane; preserve them until resolved. Until a missing ownership record is written, the issue belongs to the bare prefix; `issue reassign` writes it, and leaves one that is not valid alone. |
+| 4 | Protocol gate refused the action, `issue start` refused a blocked issue or an Implementer that owns an unfinished one, `issue reassign` without `--to` refused because the owner has not exited or the record changed meanwhile, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, or finish the unfinished issue or accept it with `--accept-unfinished`; for `issue reassign`, go on with the owner that the error names, or have the issue moved with `--to`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
 
 ## Command reference
 
@@ -623,7 +660,8 @@ shipped command path.
 | --- | --- |
 | `init`, `doctor`, `skill install` | Configure the consuming repository, diagnose prerequisites, install role skills. |
 | `issue view`, `issue list`, `issue comment`, `issue create`, `issue label` | Read the governing issue, comments, labels, milestone, dependencies, and configured paths; list a milestone's issues, issues with given labels, or issues in a state, each closed issue with the merged pull requests the forge links to it as closing it; post a marked Implementer note, such as a root cause, on an open issue; file follow-up work as a new issue labelled `needs-triage`, except a later follow-up of a PR, which goes into a comment on that PR's open follow-up issue; add or remove existing labels on an issue to apply a closing rule the repository documents, never removing `needs-triage`, `needs-info`, `ready-for-human`, or `wontfix`. |
-| `issue start`, `issue reassign` | Create the worktree and branch of an issue and record which Implementer owns it; record another owner. Implementer only; neither writes to the forge. |
+| `implementer launch`, `implementer name` | Start an Implementer under a free name in the Herdr pane where you type the command; print the name of the Implementer that runs the command, and the unfinished issues whose owner has exited. Neither calls the forge. |
+| `issue start`, `issue reassign` | Create the worktree and branch of an issue and record which Implementer owns it; take over an issue whose owner has exited, or, with `--to`, record another owner. Implementer only; neither writes to the forge. |
 | `pr create`, `pr report` | Publish the Task and implementation report, ending with `Closes #<issue>`, or with `Ref #<issue>` under `pr create --partial --task <file>` for a PR that delivers part of an issue and leaves it open; update the report on an open PR, keeping that footer. |
 | `pr head`, `pr reviews`, `pr checks`, `status` | Read exact revision identities, reviews, CI results at the PR head or a merged PR's merge commit, and derived workflow state. |
 | `pr rerun` | Run the failed CI jobs at a PR's head or a merged PR's merge commit again, at most three times per unit at one commit and only after the waits after a failed attempt; Implementer only. |

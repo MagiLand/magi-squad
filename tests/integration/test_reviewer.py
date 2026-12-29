@@ -128,7 +128,7 @@ class ReviewerTests(unittest.TestCase):
             self.assertEqual(model[key], [], key)
         self.assertEqual(
             {tuple(c[:2]) for c in model["calls"]},
-            {("session", "list"), ("agent", "get")},
+            {("session", "list"), ("agent", "list")},
         )
 
     def mutations(self, calls: list) -> list:
@@ -174,8 +174,8 @@ class ReviewerTests(unittest.TestCase):
     ) -> None:
         f = self.f
         wanted = (
-            "Implementer 'implementer' \\(kind 'codex'\\) working in "
-            + str(f.repo)
+            "Implementer 'implementer' or 'implementer-<word>'"
+            " \\(kind 'codex'\\) working in " + str(f.repo)
         )
         scratch = f.repo / ".agent-squad/review-scratch/pr1"
         before = f.git("worktree", "list", "--porcelain")

@@ -412,11 +412,15 @@ class DoctorTests(unittest.TestCase):
                     )["detail"],
                     f"ours ({f.herdr_socket('ours')})",
                 )
-                self.diagnostic(result, "Implementer identity", "pass")
+                self.assertEqual(
+                    self.diagnostic(
+                        result, "Implementer identity", "pass")["detail"],
+                    "implementer in the Herdr session ours",
+                )
                 model = f.herdr_model()
                 self.assertEqual(
                     {tuple(c[:2]) for c in model["calls"]},
-                    {("session", "list"), ("agent", "get")},
+                    {("session", "list"), ("agent", "list")},
                 )
                 ours = model["sessions"]["ours"]
                 self.assertEqual(ours["workspaces"], [])
@@ -440,7 +444,8 @@ class DoctorTests(unittest.TestCase):
         for name in ("Herdr Implementer session", "live Reviewer"):
             self.assertIn(
                 "several running Herdr sessions hold Implementer"
-                " 'implementer' (kind 'codex') working in "
+                " 'implementer' or 'implementer-<word>' (kind 'codex')"
+                " working in "
                 f"{f.repo}: fixture, twin; sessions examined: fixture, twin",
                 self.diagnostic(result, name)["detail"],
             )
