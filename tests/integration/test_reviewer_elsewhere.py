@@ -14,6 +14,12 @@ from tests.integration.test_worktree_inside import (
 )
 
 
+def records(repo: Path) -> dict[str, str]:
+    """The ownership record of each review checkout."""
+    return {p.parent.name: p.read_text(encoding="utf-8")
+            for p in (repo / ".git/worktrees").glob(f"*/{OWNER_FILE}")}
+
+
 class OtherSessionTests(CheckoutTestCase):
     """The Reviewer starts in the session ``fixture``; the Implementer then
     runs in the session ``second``."""
@@ -30,12 +36,6 @@ class OtherSessionTests(CheckoutTestCase):
         self.assertEqual(self.f.status()["next_action"], "launch_review")
         self.remember()
 
-    def records(self) -> dict[str, str]:
-        """The ownership record of each review checkout."""
-        admin = self.f.repo / ".git/worktrees"
-        return {p.parent.name: p.read_text(encoding="utf-8")
-                for p in admin.glob(f"*/{OWNER_FILE}")}
-
     def remember(self) -> None:
         self.before = self.state()
 
@@ -43,7 +43,7 @@ class OtherSessionTests(CheckoutTestCase):
         """The resources of both sessions, the changing calls that reached
         them, and the ownership records."""
         root = self.f.herdr_model()
-        found = {"records": self.records()}
+        found = {"records": records(self.f.repo)}
         for name, model in (("fixture", root),
                             ("second", root["sessions"]["second"])):
             found[name] = {
@@ -180,6 +180,22 @@ class OtherSessionTests(CheckoutTestCase):
                 self.assertIn(found, error)
                 self.assert_unchanged()
 
+    def test_every_other_session_is_asked_and_named(self) -> None:
+        self.f.herdr_session("a-third", unreachable=True)
+        self.f.herdr_session("z-third", unreachable=True)
+        for command, expected in ((self.close, 3), (self.launch, 1)):
+            with self.subTest(expected=expected):
+                error = command(expected=expected)["error"]
+                self.assertIn(f"{self.checkout} may be in use in the Herdr"
+                              " session ", error)
+                self.assertIn("in the Herdr session fixture: the workspace",
+                              error)
+                for name in ("a-third", "z-third"):
+                    self.assertIn(f"in the Herdr session {name}: herdr api"
+                                  " snapshot failed", error)
+                self.assertNotIn("in the Herdr session second", error)
+                self.assert_unchanged()
+
     def test_the_checkout_goes_when_no_session_has_it(self) -> None:
         def stopped(here: dict, _: dict) -> None:
             # Its last inventory still names the Reviewer.
@@ -214,13 +230,31 @@ class OtherSessionTests(CheckoutTestCase):
                      ).write_text(record, encoding="utf-8")
 
     def test_an_id_in_use_here_is_named_with_its_label(self) -> None:
-        self.edit(self.take_the_id)
-        ident = self.reviewer["workspace_id"]
-        self.assertIn(
-            "workspace identity or isolation cannot be verified: the Herdr"
-            f" session second uses the ID {ident} for a workspace with the"
-            " label 'another'", self.close(expected=3)["error"])
-        self.assert_unchanged()
+        def registered_wrongly(here: dict, other: dict) -> None:
+            self.take_the_id(here, other)
+            other["workspaces"][0]["worktree"] = "broken"
+
+        def get_fails(here: dict, other: dict) -> None:
+            self.take_the_id(here, other)
+            other["settings"]["workspace_get_failure"] = True
+
+        original = self.f.herdr_model()
+        for change, refusal in (
+            (self.take_the_id,
+             "workspace identity or isolation cannot be verified"),
+            (registered_wrongly,
+             "Herdr workspace has an invalid worktree registration"),
+            (get_fails, "fixture workspace get failed"),
+        ):
+            with self.subTest(refusal=refusal):
+                self.f.save_herdr(original)
+                self.edit(change)
+                self.assertIn(
+                    f"{refusal}: the Herdr session second uses the ID"
+                    f" {self.reviewer['workspace_id']} for a workspace with"
+                    " the label 'another'; resources retained",
+                    self.close(expected=3)["error"])
+                self.assert_unchanged()
 
     def test_a_launch_for_the_same_head_is_refused(self) -> None:
         def nothing(here: dict, other: dict) -> None:
@@ -305,19 +339,54 @@ class OtherSessionTests(CheckoutTestCase):
 
 
 class ReuseTests(CheckoutTestCase):
-    """A launch that uses a checkout again asks no other session while the
-    Implementers' session holds the workspace, or the record names none."""
+    """The Reviewer and the Implementer are in the same session."""
 
-    def test_the_other_sessions_are_not_asked(self) -> None:
-        self.review_worktree("create")
-        self.f.herdr_session("other", unreachable=True)
-        first = self.launch()
-        self.assertTrue(first["reused"])
-        # The agent has exited; its workspace is still open here.
+    def agent_exits(self) -> None:
+        """The agent has exited; its workspace is still open."""
         model = self.f.herdr_model()
         model["agents"] = []
         model["panes"][0].update(agent=None, agent_status="unknown")
         self.f.save_herdr(model)
+
+    def test_an_adoption_refuses_with_the_message_as_before(self) -> None:
+        self.launch()
+        model = self.f.herdr_model()
+        model["workspaces"][0]["label"] = "another"
+        self.f.save_herdr(model)
+        error = self.f.cli("reviewer", "adopt", "--pr", "1",
+                           expected=3)["error"]
+        self.assertIn("workspace identity or isolation cannot be verified",
+                      error)
+        self.assertNotIn("uses the ID", error)
+
+    def test_an_own_inventory_that_is_not_utf8_refuses_the_launch(
+        self,
+    ) -> None:
+        checkout = self.launch()["worktree"]
+        self.agent_exits()
+        self.f.herdr_settings(snapshot_not_utf8=True)
+        kept = records(self.f.repo)
+        before = self.f.herdr_model()
+        self.assertIn(
+            f"reviewer launch refused: {checkout} may be in use, because the"
+            " inventory of the Herdr session fixture cannot be read: the"
+            " output of herdr api snapshot is not valid UTF-8",
+            self.launch(expected=1)["error"])
+        after = self.f.herdr_model()
+        for key in ("workspaces", "tabs", "panes", "agents"):
+            self.assertEqual(after[key], before[key])
+        self.assertEqual(records(self.f.repo), kept)
+        self.f.herdr_settings(snapshot_not_utf8=False)
+        self.assertTrue(self.launch()["reused"])
+
+    def test_the_other_sessions_are_not_asked(self) -> None:
+        # A launch that uses a checkout again asks no other session while the
+        # Implementers' session holds the workspace, or the record names none.
+        self.review_worktree("create")
+        self.f.herdr_session("other", unreachable=True)
+        first = self.launch()
+        self.assertTrue(first["reused"])
+        self.agent_exits()
         second = self.launch()
         self.assertTrue(second["reused"])
         self.assertEqual(second["workspace_id"], first["workspace_id"])

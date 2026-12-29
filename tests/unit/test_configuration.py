@@ -2,7 +2,9 @@
 
 import copy
 from dataclasses import replace
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -17,6 +19,7 @@ from magi_squad.initialization import (
     decode_json,
     initialize_repository,
     lies_inside,
+    list_worktrees,
     remote_coordinates,
     validate_roots,
 )
@@ -500,3 +503,27 @@ class LiesInsideTests(unittest.TestCase):
                           side_effect=error),
                 ):
                     self.assertTrue(lies_inside(beside, outer))
+
+    def test_git_paths_are_read_byte_for_byte(self) -> None:
+        # Read as text, both unusual bytes become other characters (#263).
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary, "repo")
+            for arguments in (
+                ("init", "-q", str(repo)),
+                ("-C", str(repo), "-c", "user.name=T", "-c",
+                 "user.email=t@example.invalid", "commit", "-q",
+                 "--allow-empty", "-m", "base"),
+                ("-C", str(repo), "worktree", "add", "-q", "--detach",
+                 str(Path(temporary, "tree"))),
+            ):
+                subprocess.run(["git", *arguments], shell=False, check=True,
+                               capture_output=True)
+            path = b"/no\rwhere/a\xffb/tree"
+            (repo / ".git/worktrees/tree/gitdir").write_bytes(
+                path + b"/.git\n")
+            listed = list_worktrees(repo)
+            self.assertEqual(os.fsencode(listed[1].root), path)
+            self.assertIsNone(listed[1].branch)
+            self.assertEqual(listed[1].head, listed[0].head)
+            self.assertEqual(listed[0].root, repo.resolve())
+            self.assertTrue(listed[0].branch.startswith("refs/heads/"))

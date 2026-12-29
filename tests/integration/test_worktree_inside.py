@@ -8,9 +8,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import unittest
 
+from magi_squad.initialization import shown
 from tests.forge_support import ForgeFixture
 
 SECOND = "value = 1\nsecond = 20\nthird = 3\n"
@@ -60,13 +62,16 @@ class CheckoutTestCase(unittest.TestCase):
         return [w["label"] for w in self.f.herdr_model()["workspaces"]]
 
     def listed(self, path: Path) -> bool:
-        return f"worktree {path}\n" in self.f.git(
-            "worktree", "list", "--porcelain")
+        """Whether Git has the worktree, compared byte for byte."""
+        listing = subprocess.run(
+            ["git", "worktree", "list", "--porcelain", "-z"], shell=False,
+            cwd=self.f.repo, env=self.f.env, capture_output=True, check=True)
+        return b"worktree " + os.fsencode(path) in listing.stdout.split(b"\0")
 
     def assert_holds(self, message: str, outer: Path, *inner: Path) -> None:
         self.assertIn(
             f"{outer} holds another worktree and is not removed: "
-            + ", ".join(map(str, inner)), message)
+            + ", ".join(shown(str(path)) for path in inner), message)
 
 
 class WorktreeInsideTests(CheckoutTestCase):
@@ -136,6 +141,31 @@ class WorktreeInsideTests(CheckoutTestCase):
         self.review_worktree("remove")
         self.assertFalse(outer.exists())
 
+    def test_a_name_with_unusual_bytes_is_read_as_it_is(self) -> None:
+        # Read as text, a carriage return becomes a line feed and an invalid
+        # byte a replacement character, and that folder does not exist.
+        launched = self.launch()
+        outer = Path(launched["worktree"])
+        before = self.f.herdr_model()
+        for name in (b"fold\rer", b"fold\xffer"):
+            folder = outer / os.fsdecode(name)
+            try:
+                folder.mkdir()
+            except OSError:
+                self.assertNotIn(b"\r", name)
+                continue  # macOS takes no name that is not valid UTF-8.
+            with self.subTest(name=name):
+                inner = self.inner(folder / "inner", locked=True)
+                for error in (self.review_worktree("remove", expected=3),
+                              self.close(expected=3)):
+                    self.assert_holds(error["error"], outer, inner)
+                    self.assert_kept(outer, inner)
+                after = self.f.herdr_model()
+                for key in ("workspaces", "tabs", "panes", "agents"):
+                    self.assertEqual(after[key], before[key])
+                self.take_away(inner)
+        self.assertEqual(self.close()["removed"], str(outer))
+
     def test_a_launch_for_a_new_head_lists_the_reviewer_as_retained(
         self,
     ) -> None:
@@ -179,7 +209,7 @@ class WorktreeInsideTests(CheckoutTestCase):
         with (self.f.repo / ".git/info/exclude").open("a") as stream:
             stream.write("\n**/.claude/worktrees/\n")
         outer = self.f.worktree
-        inner = self.inner(outer / ".claude/worktrees/inner", locked=True)
+        inner = self.inner(outer / ".claude/worktrees/in\rner", locked=True)
         self.f.review("approved")
         for command in ("merge", "cleanup"):
             with self.subTest(command=command):
@@ -196,14 +226,15 @@ class WorktreeInsideTests(CheckoutTestCase):
 
     def test_a_clean_worktree_counts_and_each_one_is_named(self) -> None:
         outer = Path(self.review_worktree("create")["path"])
-        first = self.inner(outer / "first")
+        first = self.inner(outer / "a folder/inner")
         self.assert_holds(
             self.review_worktree("remove", expected=3)["error"],
             outer, first)
-        second = self.inner(outer / "folder/second")
-        self.assert_holds(
-            self.review_worktree("remove", expected=3)["error"],
-            outer, first, second)
+        # An error line shows a line break as a space.
+        second = self.inner(outer / "a\nfolder/inner")
+        message = self.review_worktree("remove", expected=3)["error"]
+        for path in (outer, first, second):
+            self.assertIn(shown(str(path)), message)
 
     def test_a_worktree_below_an_unreadable_folder_counts(self) -> None:
         if os.geteuid() == 0:
@@ -228,26 +259,51 @@ class WorktreeInsideTests(CheckoutTestCase):
             outer, inner)
 
     def test_only_an_absent_folder_counts_as_gone(self) -> None:
-        # A file takes the place of the folder above each worktree, so the
-        # system reports another error than an absent path.
+        # What takes the place of the folder above each worktree makes the
+        # system report another error than an absent path. Each link would
+        # hide that error when it were resolved first.
         outer = Path(self.review_worktree("create")["path"])
+        (self.f.root / "a-file").write_text("a file", encoding="utf-8")
         for inner in (self.inner(outer / "folder/inner"),
                       self.inner(self.f.root / "elsewhere/inner")):
-            with self.subTest(inner=inner):
-                shutil.rmtree(inner.parent)
-                inner.parent.write_text("a file", encoding="utf-8")
+            shutil.rmtree(inner.parent)
+            for target in (self.f.root / "a-file",
+                           self.f.root / "a-file/../missing",
+                           Path(inner.parent.name)):
+                with self.subTest(inner=inner, target=target):
+                    inner.parent.symlink_to(target)
+                    self.assert_holds(
+                        self.review_worktree("remove", expected=3)["error"],
+                        outer, inner)
+                    inner.parent.unlink()
+        self.review_worktree("remove")
+
+    def test_a_worktree_behind_a_link_counts(self) -> None:
+        # Registered inside and moved out, and the other way round.
+        outer = Path(self.review_worktree("create")["path"])
+        for place, moved in ((outer / "folder", self.f.root / "moved"),
+                             (self.f.root / "folder", outer / "moved")):
+            with self.subTest(place=place):
+                inner = self.inner(place / "inner", locked=True)
+                place.rename(moved)
+                place.symlink_to(moved)
                 self.assert_holds(
                     self.review_worktree("remove", expected=3)["error"],
                     outer, inner)
-                inner.parent.unlink()
-        self.review_worktree("remove")
+                self.assert_kept(outer, inner)
+                self.take_away(inner)
+                place.unlink()
 
     def test_what_does_not_count(self) -> None:
         outer = Path(self.review_worktree("create")["path"])
         gone = self.inner(outer / "gone", locked=True)
         shutil.rmtree(gone)
         beside = self.inner(outer.with_name(outer.name + "-beside"))
+        dangling = self.inner(self.f.root / "dangling")
+        shutil.rmtree(dangling)
+        dangling.symlink_to("missing")
         self.assertTrue(self.listed(gone))
+        self.assertTrue(self.listed(dangling))
         self.review_worktree("remove")
         self.assertFalse(outer.exists())
         self.assertTrue((beside / "example.py").exists())

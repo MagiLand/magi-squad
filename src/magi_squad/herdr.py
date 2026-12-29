@@ -772,9 +772,10 @@ class HerdrClient:
     ) -> dict[str, object]:
         """Read a session's resource inventory.
 
-        Without ``session`` it is the Implementers' session. In another one
-        nothing but this is read, and output that is not valid UTF-8 is
-        refused, because it could hide a directory (#263).
+        Without ``session`` it is the Implementers' session. With one, which
+        may be that session too, output that is not valid UTF-8 is refused,
+        because it could hide a workspace or a directory. In another session
+        nothing but this is read (#263).
         """
         result = self._response_result(
             self._run(
@@ -1021,7 +1022,8 @@ class HerdrClient:
     def _decode_object(content: str, label: str) -> dict[str, object]:
         try:
             value = decode_json(content)
-        except ValueError as error:
+        # A response nested too deeply for the decoder is refused as well.
+        except (ValueError, RecursionError) as error:
             raise HerdrError(f"{label} is not valid JSON: {error}") from error
         if not isinstance(value, dict):
             raise HerdrError(f"{label} must be a JSON object")
@@ -1031,7 +1033,7 @@ class HerdrClient:
 def _decode_error_response(content: str) -> tuple[str, str] | None:
     try:
         value = json.loads(content)
-    except (json.JSONDecodeError, TypeError):
+    except (json.JSONDecodeError, TypeError, RecursionError):
         return None
     if not isinstance(value, dict) or not isinstance(value.get("error"), dict):
         return None

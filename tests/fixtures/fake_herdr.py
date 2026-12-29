@@ -443,6 +443,8 @@ elif args[:2] == ["agent", "prompt"]:
     value["agent_status"] = settings.get("prompt_state", "working")
     response("agent_prompted", agent=value)
 elif args[:2] == ["workspace", "get"]:
+    if settings.get("workspace_get_failure"):
+        failure("get_failed", "fixture workspace get failed")
     value = workspace(args[2])
     response("workspace_info", workspace=value)
 elif args[:2] == ["workspace", "close"]:

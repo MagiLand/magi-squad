@@ -1135,6 +1135,27 @@ class SessionResolutionTests(unittest.TestCase):
             self.client().caller()
 
 
+class UnreadableResponseTests(unittest.TestCase):
+    def test_a_response_nested_too_deeply_is_a_herdr_error(self) -> None:
+        # A checkout is kept for a HerdrError only (REV-6 of PR #270).
+        deep = '{"nested": ' + "[" * 200000 + "]" * 200000 + "}"
+        client = HerdrClient(Path("/"))
+        client._resolve_executable = lambda: Path("herdr")
+        other = SimpleNamespace(name="other", socket_path="/other")
+        for name, read in (
+            ("listing", client.sessions),
+            ("inventory", lambda: client.snapshot(other)),
+        ):
+            for code in (0, 1):
+                answer = subprocess.CompletedProcess(
+                    ["herdr"], code, "" if code else deep,
+                    deep if code else "")
+                with self.subTest(name, code=code), patch(
+                    "magi_squad.herdr.subprocess.run", return_value=answer,
+                ), self.assertRaises(HerdrError):
+                    read()
+
+
 class ParentProcessTests(unittest.TestCase):
     def test_the_parents_of_this_process_the_nearest_first(self) -> None:
         found = parent_processes()

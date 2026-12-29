@@ -52,6 +52,7 @@ from .initialization import (
     git_output,
     list_worktrees,
     refuse_inner_worktrees,
+    shown,
 )
 
 OWNER_FILE = "agent-squad-owner.json"
@@ -93,12 +94,6 @@ def nul_fields(output: bytes) -> list[str]:
         field.decode("utf-8", "surrogateescape")
         for field in output.split(b"\0") if field
     ]
-
-
-def shown(path: str) -> str:
-    """A path for an error line: as it is when it holds only printable
-    characters, otherwise quoted with its escapes."""
-    return path if path.isprintable() else json.dumps(path)
 
 
 @dataclass(frozen=True)
@@ -638,25 +633,20 @@ def verify_workspace(
     resource: dict,
     *,
     allow_shell: bool = True,
+    workspace: dict | None = None,
 ) -> dict:
-    """Verify isolation and the original terminal, including after exit."""
-    workspace = client.workspace(resource["workspace_id"])
+    """Verify isolation and the original terminal, including after exit.
+    ``workspace`` is the answer to ``workspace get`` when it was read."""
+    if workspace is None:
+        workspace = client.workspace(resource["workspace_id"])
     registration = workspace.get("worktree")
     if registration is not None and not isinstance(registration, dict):
         raise RetainedError(
             "Herdr workspace has an invalid worktree registration"
         )
-    unverified = "workspace identity or isolation cannot be verified"
-    same_id = workspace.get("workspace_id") == resource["workspace_id"]
-    if same_id and not worktree.matches_label(workspace):
-        # Herdr gives its workspace IDs per session (#263).
-        raise RetainedError(
-            f"{unverified}: the Herdr session {client.session().name} uses"
-            f" the ID {resource['workspace_id']} for a workspace with the"
-            f" label {workspace.get('label')!r}"
-        )
     if (
-        not same_id
+        workspace.get("workspace_id") != resource["workspace_id"]
+        or not worktree.matches_label(workspace)
         or workspace.get("tab_count") != 1
         or workspace.get("pane_count") != 1
         or (
@@ -669,7 +659,9 @@ def verify_workspace(
             )
         )
     ):
-        raise RetainedError(unverified)
+        raise RetainedError(
+            "workspace identity or isolation cannot be verified"
+        )
     snapshot = client.snapshot()
     panes = [
         p
@@ -797,7 +789,7 @@ def refuse_use_elsewhere(
     The caller has found that the Implementers' session does not hold that
     workspace, which does not show that it is gone. The sessions are listed
     afresh, and of each other running one only the inventory is read. What
-    cannot be read counts as use.
+    cannot be read counts as use, and every session that refuses is named.
     """
     own = client.session()
     try:
@@ -807,6 +799,7 @@ def refuse_use_elsewhere(
             f"{worktree.path} may be in use in another Herdr session, because"
             f" the sessions cannot be listed: {error}"
         ) from None
+    reasons = []
     for session in sessions:
         if not session.running or session.socket_path == own.socket_path:
             continue
@@ -821,10 +814,11 @@ def refuse_use_elsewhere(
                 raise HerdrError("Herdr snapshot has an invalid workspace_id")
             refuse_used_checkout(worktree, snapshot)
         except MagiSquadError as error:
-            raise RetainedError(
-                f"{worktree.path} may be in use in the Herdr session"
-                f" {session.name}: {error}"
-            ) from None
+            reasons.append(f"in the Herdr session {session.name}: {error}")
+    if reasons:
+        raise RetainedError(
+            f"{worktree.path} may be in use {'; '.join(reasons)}"
+        )
 
 
 def refuse_reuse(worktree: ReviewWorktree, client: HerdrClient) -> None:
@@ -838,7 +832,8 @@ def refuse_reuse(worktree: ReviewWorktree, client: HerdrClient) -> None:
         return
     try:
         try:
-            held = holds_workspace(client.snapshot(), worktree, resource)
+            own = client.snapshot(client.session())
+            held = holds_workspace(own, worktree, resource)
         except HerdrError as error:
             raise HerdrError(
                 f"{worktree.path} may be in use, because the inventory of the"
@@ -852,23 +847,48 @@ def refuse_reuse(worktree: ReviewWorktree, client: HerdrClient) -> None:
         raise MagiSquadError(f"reviewer launch refused: {error}") from None
 
 
+def other_label(
+    worktree: ReviewWorktree, client: HerdrClient, resource: dict,
+    workspaces: list[dict],
+) -> str:
+    """What the refusal of a close adds when the Implementers' session uses
+    the recorded ID for a workspace with another label, because Herdr gives
+    its workspace IDs per session (#263)."""
+    for workspace in workspaces:
+        if (
+            workspace.get("workspace_id") == resource["workspace_id"]
+            and not worktree.matches_label(workspace)
+        ):
+            return (
+                f": the Herdr session {client.session().name} uses the ID"
+                f" {resource['workspace_id']} for a workspace with the label"
+                f" {workspace.get('label')!r}"
+            )
+    return ""
+
+
 def close_reviewer(worktree: ReviewWorktree, client: HerdrClient) -> dict:
     """Remove only an owned checkout and its isolated Herdr workspace."""
     owner = worktree.owner()
     resource = owner["herdr"]
+    # What the Implementers' session last said of the recorded ID.
+    found: list[dict] = []
     try:
         # Before any workspace is closed; Herdr's removal does not look.
         refuse_inner_worktrees(worktree.repository.primary, worktree.path)
         if resource is None:
             return remove_unused_checkout(worktree, client.snapshot())
         try:
-            workspace = verify_workspace(worktree, client, resource)
+            workspace = client.workspace(resource["workspace_id"])
+            found = [workspace]
+            verify_workspace(worktree, client, resource, workspace=workspace)
         except HerdrError:
             # An earlier run may have closed the unregistered workspace and
             # then failed before recording it (#175). Only a fresh inventory
             # without that workspace lets the checkout go, and only while
             # nothing else uses it, in any running session (#263).
             snapshot = client.snapshot()
+            found = resource_objects(snapshot, "workspaces")
             present = valid_workspace_ids(snapshot)
             if present is None or resource["workspace_id"] in present:
                 raise
@@ -905,7 +925,8 @@ def close_reviewer(worktree: ReviewWorktree, client: HerdrClient) -> dict:
         return {"removed": str(worktree.path), **resource}
     except (MagiSquadError, OSError, ValueError) as error:
         raise RetainedError(
-            f"{error}; resources retained or cleanup incomplete:"
+            f"{error}{other_label(worktree, client, resource, found)};"
+            " resources retained or cleanup incomplete:"
             f" {resource_detail(worktree, resource or {})}"
         ) from None
 
