@@ -203,7 +203,11 @@ socket_command = "--help" not in args and (
 if args == ["--version"]:
     print("herdr fixture-discovery")
 elif args == ["session", "list", "--json"]:
-    if root["settings"].get("session_list_failure"):
+    # ``session_lists_left`` is how many more listings succeed.
+    left = root["settings"].get("session_lists_left")
+    if left:
+        root["settings"]["session_lists_left"] = left - 1
+    if root["settings"].get("session_list_failure") or left == 0:
         failure("unsupported", "fixture has no session listing")
     output(
         root["settings"].get(
@@ -337,7 +341,8 @@ elif args[:2] == ["worktree", "open"]:
         (
             w
             for w in model["workspaces"]
-            if w.get("worktree", {}).get("checkout_path") == path
+            # Herdr gives null for a workspace that is no worktree's.
+            if (w.get("worktree") or {}).get("checkout_path") == path
         ),
         None,
     )

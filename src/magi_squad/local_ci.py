@@ -38,7 +38,7 @@ from .conventions import render_line
 from .forge import Check, Forge, PullRequest, visible
 from .initialization import (
     MagiSquadError, GateError, LocalCIConfiguration, Repository,
-    list_worktrees, run_git,
+    contains, list_worktrees, run_git,
 )
 from .merging import owned_implementation
 
@@ -600,25 +600,6 @@ def read_plain(path: Path, limit: int) -> bytes | None:
         return os.read(descriptor, limit)
     finally:
         os.close(descriptor)
-
-
-def contains(directory: Path, path: Path) -> bool:
-    """Whether ``path`` is ``directory`` or lies in it, however it is spelled.
-
-    On a file system that ignores letter case Git keeps the spelling that a
-    worktree was registered with. A directory that cannot be read raises, so
-    that nothing is deleted on a guess.
-    """
-    if path.is_relative_to(directory.resolve()):
-        return True
-    own = os.stat(directory)
-    for parent in (path, *path.parents):
-        try:
-            if os.path.samestat(own, os.stat(parent)):
-                return True
-        except (FileNotFoundError, NotADirectoryError):
-            continue
-    return False
 
 
 def run_locked(

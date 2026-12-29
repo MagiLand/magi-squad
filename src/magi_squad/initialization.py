@@ -565,6 +565,57 @@ def list_worktrees(root: Path) -> tuple[Worktree, ...]:
     return tuple(result)
 
 
+def contains(directory: Path, path: Path) -> bool:
+    """Whether ``path`` is ``directory`` or lies in it, however it is spelled.
+
+    On a file system that ignores letter case Git keeps the spelling that a
+    worktree was registered with. A directory that cannot be read raises, so
+    that nothing is deleted on a guess.
+    """
+    if path.is_relative_to(directory.resolve()):
+        return True
+    own = os.stat(directory)
+    for parent in (path, *path.parents):
+        try:
+            if os.path.samestat(own, os.stat(parent)):
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    return False
+
+
+def refuse_inner_worktrees(primary: Path, directory: Path) -> None:
+    """Refuse to remove a worktree that holds another registered one (#263).
+
+    Git removes the inner one without a word, a locked one with unsaved
+    files included. A registration counts unless the operating system
+    reports its folder as absent: then nothing can be lost. A folder that
+    cannot be compared counts as inside.
+    """
+    inside = []
+    for worktree in list_worktrees(primary):
+        try:
+            os.lstat(worktree.root)
+        except FileNotFoundError:
+            continue
+        except OSError:
+            # Something may be there; the comparison below decides.
+            pass
+        try:
+            if not contains(directory, worktree.root) or os.path.samefile(
+                worktree.root, directory
+            ):
+                continue
+        except OSError:
+            pass
+        inside.append(str(worktree.root))
+    if inside:
+        raise RetainedError(
+            f"{directory} holds another worktree and is not removed:"
+            f" {', '.join(inside)}"
+        )
+
+
 @dataclass(frozen=True)
 class Repository:
     root: Path

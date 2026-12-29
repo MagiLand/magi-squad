@@ -767,11 +767,21 @@ class HerdrClient:
                 )
         return agent
 
-    def snapshot(self) -> dict[str, object]:
-        """Read the installed session's resource inventory."""
+    def snapshot(
+        self, session: HerdrSession | None = None,
+    ) -> dict[str, object]:
+        """Read a session's resource inventory.
 
+        Without ``session`` it is the Implementers' session. In another one
+        nothing but this is read, and output that is not valid UTF-8 is
+        refused, because it could hide a directory (#263).
+        """
         result = self._response_result(
-            self._run(("api", "snapshot")),
+            self._run(
+                ("api", "snapshot"),
+                socket_path=None if session is None else session.socket_path,
+                strict=session is not None,
+            ),
             expected_type="session_snapshot",
         )
         value = result.get("snapshot")
