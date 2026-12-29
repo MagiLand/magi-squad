@@ -11,13 +11,35 @@ import unittest
 from unittest.mock import patch
 
 from magi_squad.initialization import MagiSquadError
-from magi_squad.reviewer import base_copies, prepare
+from magi_squad.reviewer import (
+    BaseCopies, base_copies, check_prepared, left_by_head, listed_path,
+    prepare,
+)
 from tests._support import PROJECT_ROOT
 from tests.forge_support import FINDING_BODY, ForgeFixture, ForgejoFixture
 from tests.integration.test_path_check import isolated_environment, shape
 
 REGULAR, EXECUTABLE, LINK, SUBMODULE = "100644", "100755", "120000", "160000"
 SUBMODULE_COMMIT = "1" * 40
+# #264: what the base has, what the PR adds, and the instruction file among
+# it. A disk that ignores letter case keeps that file in the folder of the
+# other spelling, so only there these cases show the defect.
+OTHER_SPELLINGS = {
+    "tool folder": (
+        {}, {".Codex/x": "x\n", ".codex/config.toml": "pr\n"},
+        ".codex/config.toml"),
+    "skill": (
+        {}, {".Agents/x": "x\n", ".agents/skills/new/SKILL.md": "pr\n"},
+        ".agents/skills/new/SKILL.md"),
+    "folder of the base": (
+        {"Docs/x.py": "x\n"}, {"docs/AGENTS.md": "pr\n"}, "docs/AGENTS.md"),
+    "link in a folder of the base": (
+        {"Docs/x.py": "x\n"}, {"docs/AGENTS.md": (LINK, "x.py")},
+        "docs/AGENTS.md"),
+    "folder of the PR": (
+        {}, {"Docs/x.py": "x\n", "docs/AGENTS.md": "pr\n"},
+        "docs/AGENTS.md"),
+}
 
 
 class Repository:
@@ -224,6 +246,80 @@ class FunctionTests(unittest.TestCase):
                     self.assertEqual((tree / name).read_text(), "base\n")
                     self.assertEqual(self.status(tree), f"?? {name}")
                 self.assertEqual((tree / kept).read_text(), "keep me\n")
+
+    def test_a_file_that_the_disk_keeps_under_another_spelling(self) -> None:
+        for name, (base, added, path) in OTHER_SPELLINGS.items():
+            with self.subTest(case=name):
+                base = {"README": "readme\n", **base}
+                head = {**base, **added}
+                tree, base_sha, head_sha = self.prepared(base, head)
+                # No emptied folder is left, and nothing else is gone.
+                self.assertEqual(set(listing(tree)), {"README"} | (
+                    {"Docs", "Docs/x.py"} if "Docs/x.py" in head else set()))
+                self.assertEqual(self.status(tree), "")
+                # Put back, where the disk now finds the path.
+                (tree / path).parent.mkdir(parents=True, exist_ok=True)
+                (tree / path).write_text("pr\n")
+                with self.assertRaises(MagiSquadError) as caught:
+                    check_prepared(tree, base_copies(
+                        self.repo.root, base_sha, head_sha))
+                self.assertEqual(str(caught.exception),
+                                 f"the base copies are not in place: {path}")
+
+    def test_a_file_of_another_path_stays(self) -> None:
+        # The PR adds a second spelling of a file that it leaves alone. One
+        # file on disk serves both where the disk ignores letter case, and
+        # it holds the text that Git wrote last.
+        for kept, added, fails in (
+            ("agents.md", "AGENTS.md", False),
+            ("AGENTS.md", "agents.md", True),
+            ("sub/AGENTS.md", "SUB/AGENTS.md", True),
+            ("SUB/AGENTS.md", "sub/AGENTS.md", True),
+        ):
+            with self.subTest(kept=kept, added=added):
+                base_sha = self.repo.commit({kept: "base\n"})
+                head_sha = self.repo.commit({kept: "base\n", added: "pr\n"})
+                copies = base_copies(self.repo.root, base_sha, head_sha)
+                self.assertEqual(copies.paths, (added,))
+                tree = self.repo.worktree(head_sha)
+                shared = os.path.samefile(tree / kept, tree / added)
+                if shared and fails:
+                    with self.assertRaisesRegex(MagiSquadError,
+                                                "not in place: .* " + kept):
+                        prepare(tree, base_sha, copies)
+                    continue
+                prepare(tree, base_sha, copies)
+                prepare(tree, base_sha, copies)
+                self.assertEqual(
+                    {name: value for name, value in listing(tree).items()
+                     if value != "folder"},
+                    {kept: ("base\n", "0o644")})
+                self.assertEqual(self.status(tree), "")
+
+    def test_whose_file_it_is_follows_from_the_listed_path(self) -> None:
+        # On every disk: a hard link stands for the second spelling, and the
+        # folder lists only the other name.
+        tree = self.repo.root / "tree"
+        tree.mkdir()
+        (tree / "other.md").write_text("text\n")
+        (tree / "AGENTS.md").hardlink_to(tree / "other.md")
+        (tree / "unrelated.md").write_text("text\n")
+        path, other = "AGENTS.md", frozenset({"other.md"})
+        none = frozenset()
+        copies = BaseCopies((path,), none, frozenset({path}))
+        with patch("os.listdir", return_value=["unrelated.md", "other.md"]):
+            self.assertEqual(listed_path(tree, path), "other.md")
+            self.assertIsNone(listed_path(tree, "absent.md"))
+            self.assertEqual(left_by_head(tree, path, copies),
+                             tree / "other.md")
+            for owned in (
+                BaseCopies((path,), none, frozenset({path}), tracked=other),
+                BaseCopies((path, "other.md"), other, frozenset({path})),
+            ):
+                self.assertIsNone(left_by_head(tree, path, owned))
+        # An entry that no listed name shows counts as the replaced path.
+        with patch("os.listdir", return_value=["unrelated.md"]):
+            self.assertEqual(left_by_head(tree, path, copies), tree / path)
 
     def test_a_submodule_pointer_is_never_replaced(self) -> None:
         base = {"README": "readme\n",
@@ -664,6 +760,49 @@ class LaunchContract:
             self.assertEqual((result.returncode, result.stderr), (0, ""))
             self.assertEqual(shape(json.loads(result.stdout)),
                              expected[name], name)
+
+
+class OtherSpellingLaunchTests(unittest.TestCase):
+    """#264: the launch, for each case of OTHER_SPELLINGS."""
+
+    def commit(self, f: ForgeFixture, cwd: Path, entries: dict) -> None:
+        """Commit and push ``entries`` through the index, since the disk may
+        not hold two spellings, and check the commit out."""
+        for path, value in entries.items():
+            mode, content = (value if isinstance(value, tuple)
+                             else (REGULAR, value))
+            blob = f.root / "blob"
+            blob.write_text(content)
+            sha = f.git("hash-object", "-w", str(blob), cwd=cwd)
+            f.git("update-index", "--add", "--cacheinfo",
+                  f"{mode},{sha},{path}", cwd=cwd)
+        f.git("commit", "-q", "-m", "test: add files", cwd=cwd)
+        f.git("push", "-q", "origin", "HEAD", cwd=cwd)
+        f.git("reset", "-q", "--hard", cwd=cwd)
+
+    def test_the_reviewer_starts_without_the_file(self) -> None:
+        for name, (base, added, path) in OTHER_SPELLINGS.items():
+            with self.subTest(case=name):
+                f = ForgeFixture()
+                self.addCleanup(f.close)
+                f.initialize()
+                if base:
+                    self.commit(f, f.repo, base)
+                    f.base = f.git("rev-parse", "HEAD")
+                f.candidate()
+                self.commit(f, f.worktree, added)
+                f.create_pr()
+                tree = Path(f.cli("reviewer", "launch", "--pr", "1")
+                            ["worktree"])
+                self.assertEqual(
+                    [entry for entry in listing(tree)
+                     if entry.casefold() == path.casefold()], [])
+                self.assertEqual(set(listing(tree)), {"example.py"} | (
+                    {"Docs", "Docs/x.py"} if "Docs/x.py" in {**base, **added}
+                    else set()))
+                self.assertEqual(
+                    f.git("status", "--porcelain", "--untracked-files=all",
+                          cwd=tree), "")
 
 
 class GitHubLaunchTests(LaunchContract, unittest.TestCase):

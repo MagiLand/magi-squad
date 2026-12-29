@@ -101,13 +101,15 @@ class BaseCopies:
     """The replaced paths of a review target (spec §6.8, #202).
 
     ``in_base`` and ``in_head`` are the replaced paths at which that
-    commit holds a file or a symbolic link; ``obstructed`` pairs each
+    commit holds a file or a symbolic link; ``tracked`` is every path,
+    replaced or not, at which the head holds one; ``obstructed`` pairs each
     obstructed path with what stands in its way at the head.
     """
 
     paths: tuple[str, ...]
     in_base: frozenset[str]
     in_head: frozenset[str]
+    tracked: frozenset[str] = frozenset()
     obstructed: tuple[tuple[str, str], ...] = ()
 
 
@@ -140,9 +142,10 @@ def base_copies(root: Path, base: str, head: str) -> BaseCopies:
     in_base = frozenset(p for old, _, p in records if old in FILE_MODES)
     in_head = frozenset(p for _, new, p in records if new in FILE_MODES)
     paths = tuple(sorted(in_base | in_head))
-    if not in_base:
+    if not paths:
         return BaseCopies(paths, in_base, in_head)
     at_head = tree_entries(root, head)
+    tracked = frozenset(p for p, kind in at_head.items() if kind == "blob")
     kinds = {"blob": "a file or a symbolic link", "commit":
              "a submodule pointer", "tree": "a folder"}
     replaced = set(paths)
@@ -169,7 +172,7 @@ def base_copies(root: Path, base: str, head: str) -> BaseCopies:
             if kept:
                 obstructed.append((path, f"{shown(path)} is a folder at the"
                                    f" head that holds {shown(kept[0])}"))
-    return BaseCopies(paths, in_base, in_head, tuple(obstructed))
+    return BaseCopies(paths, in_base, in_head, tracked, tuple(obstructed))
 
 
 def worktree_status(path: Path) -> list[str]:
@@ -249,6 +252,48 @@ def exact_mode(tree: Path, path: str) -> int | None:
     return os.lstat(entry).st_mode
 
 
+def listed_path(tree: Path, path: str) -> str | None:
+    """The path under which the folders of ``tree`` list what the file
+    system finds at ``path``, in whatever spelling it takes for this one;
+    None when it finds nothing there (#264)."""
+    entry = tree
+    for name in path.split("/"):
+        try:
+            found = os.lstat(entry / name)
+        except (FileNotFoundError, NotADirectoryError):
+            return None
+        names = os.listdir(entry)
+        if name not in names:
+            # An entry that no name shows keeps the given one: it is then
+            # removed, or reported, as the replaced path itself.
+            name = next(
+                (other for other in names
+                 if os.path.samestat(os.lstat(entry / other), found)), name,
+            )
+        entry = entry / name
+    return entry.relative_to(tree).as_posix()
+
+
+def left_by_head(tree: Path, path: str, copies: BaseCopies) -> Path | None:
+    """The file or link to remove for ``path``, a replaced path that the
+    base lacks; None when there is none.
+
+    A file system that ignores letter case keeps ``docs/AGENTS.md`` as
+    ``Docs/AGENTS.md`` where it has ``Docs``. An entry listed at another
+    path belongs to that path when the head tracks a file or link there, or
+    when the base has a copy to put there (spec §6.8, #264)."""
+    if not real_folders(tree, path):
+        return None
+    listed = listed_path(tree, path)
+    if listed is None or (
+        listed != path
+        and (listed in copies.tracked or listed in copies.in_base)
+    ):
+        return None
+    target = tree / listed
+    return None if stat.S_ISDIR(os.lstat(target).st_mode) else target
+
+
 def prepare(tree: Path, base: str, copies: BaseCopies) -> None:
     """Put the base copy of every replaced path into the review worktree
     ``tree`` at the head, and hide them from Git there (spec §6.8).
@@ -284,11 +329,10 @@ def prepare(tree: Path, base: str, copies: BaseCopies) -> None:
     ):
         if not real_folders(tree, path):
             continue
-        target = tree / path
-        mode = exact_mode(tree, path)
-        if mode is not None and not stat.S_ISDIR(mode):
+        target = left_by_head(tree, path, copies)
+        if target is not None:
             target.unlink()
-        folder = target.parent
+        folder = (tree / path).parent
         while folder != tree and not any(folder.iterdir()):
             folder.rmdir()
             folder = folder.parent
@@ -345,9 +389,12 @@ def check_prepared(tree: Path, copies: BaseCopies) -> None:
     ]
     missing = set(copies.in_head) - skip_worktree_paths(tree)
     for path in copies.paths:
-        mode = exact_mode(tree, path) if real_folders(tree, path) else None
-        present = mode is not None and not stat.S_ISDIR(mode)
-        if present != (path in copies.in_base):
+        if path in copies.in_base:
+            mode = exact_mode(tree, path) if real_folders(tree, path) else None
+            wrong = mode is None or stat.S_ISDIR(mode)
+        else:
+            wrong = left_by_head(tree, path, copies) is not None
+        if wrong:
             unexpected.append(path)
     if unexpected or missing:
         raise MagiSquadError(
