@@ -190,9 +190,9 @@ class SessionAgents:
 class HerdrClient:
     """Small adapter for the exact Herdr surface Magi Squad needs.
 
-    Given a repository, every call is addressed to the one running session
-    that holds its Implementers, whatever session the calling process
-    inherited.
+    Given a repository, every call that names no other session is addressed
+    to the one running session that holds its Implementers, whatever session
+    the calling process inherited.
     """
 
     _REQUIRED_METHODS = {
