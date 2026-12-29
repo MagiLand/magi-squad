@@ -543,26 +543,117 @@ class Worktree:
     branch: str | None
 
 
-def list_worktrees(root: Path) -> tuple[Worktree, ...]:
-    fields: dict[str, str] = {}
-    result = []
-    for line in git_output(
-        root, "worktree", "list", "--porcelain", "-z"
-    ).split("\0"):
-        if not line:
-            if "worktree" in fields:
-                result.append(
-                    Worktree(
-                        Path(fields["worktree"]).resolve(),
-                        fields.get("HEAD", ""),
-                        fields.get("branch"),
-                    )
-                )
+def worktree_records(root: Path) -> list[dict[str, bytes]]:
+    """What Git lists of each registered worktree, byte for byte: text mode
+    would change a carriage return or an invalid byte in a path, and the
+    path would then name another folder or none (#263)."""
+    try:
+        listing = subprocess.run(
+            ["git", "worktree", "list", "--porcelain", "-z"],
+            cwd=root, shell=False, capture_output=True, timeout=45,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise MagiSquadError(f"git worktree failed: {error}") from None
+    if listing.returncode:
+        raise MagiSquadError(
+            (listing.stderr.strip() or listing.stdout.strip()).decode(
+                "utf-8", "replace")
+        )
+    fields: dict[str, bytes] = {}
+    records = []
+    for line in listing.stdout.split(b"\0"):
+        if line:
+            key, _, value = line.partition(b" ")
+            fields[key.decode("utf-8", "replace")] = value
+        elif fields:
+            records.append(fields)
             fields = {}
-        else:
-            key, _, value = line.partition(" ")
-            fields[key] = value
-    return tuple(result)
+    return [record for record in records if "worktree" in record]
+
+
+def resolved(path: Path) -> Path:
+    """``path`` without its links, or as it is when they lead nowhere: a
+    link to itself or a long chain of links can raise RuntimeError."""
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return path
+
+
+def list_worktrees(root: Path) -> tuple[Worktree, ...]:
+    return tuple(
+        Worktree(
+            resolved(Path(os.fsdecode(record["worktree"]))),
+            record.get("HEAD", b"").decode("utf-8", "replace"),
+            record["branch"].decode("utf-8", "replace")
+            if "branch" in record else None,
+        )
+        for record in worktree_records(root)
+    )
+
+
+def contains(directory: Path, path: Path) -> bool:
+    """Whether ``path`` is ``directory`` or lies in it, however it is spelled.
+
+    On a file system that ignores letter case Git keeps the spelling that a
+    worktree was registered with. A directory that cannot be read raises, so
+    that nothing is deleted on a guess.
+    """
+    if path.is_relative_to(directory.resolve()):
+        return True
+    own = os.stat(directory)
+    for parent in (path, *path.parents):
+        try:
+            if os.path.samestat(own, os.stat(parent)):
+                return True
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+    return False
+
+
+def shown(path: str) -> str:
+    """A path for an error line: as it is when it holds only printable
+    characters, otherwise quoted with its escapes."""
+    return path if path.isprintable() else json.dumps(path)
+
+
+def lies_inside(worktree: Path, directory: Path) -> bool:
+    """Whether a worktree, given by the path that Git registered, may exist
+    below ``directory``.
+
+    One whose folder the operating system reports as absent does not, since
+    nothing can be lost with it. After any other error, and when the folders
+    cannot be compared, the answer is yes. The path is asked for before its
+    links are resolved, which can turn another error into an absent path.
+    """
+    try:
+        os.lstat(worktree)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return True
+    try:
+        return (
+            contains(directory, worktree)
+            or contains(directory, resolved(worktree))
+        ) and not os.path.samefile(worktree, directory)
+    except OSError:
+        return True
+
+
+def refuse_inner_worktrees(primary: Path, directory: Path) -> None:
+    """Refuse to remove a worktree that holds another registered one.
+
+    Git and Herdr remove the inner one with it and do not say so, a locked
+    one with unsaved files included (#263).
+    """
+    paths = [os.fsdecode(r["worktree"]) for r in worktree_records(primary)]
+    inside = [shown(p) for p in paths if lies_inside(Path(p), directory)]
+    if inside:
+        raise RetainedError(
+            f"{shown(str(directory))} holds another worktree and is not"
+            f" removed: {', '.join(inside)}"
+        )
 
 
 @dataclass(frozen=True)

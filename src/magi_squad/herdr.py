@@ -190,9 +190,9 @@ class SessionAgents:
 class HerdrClient:
     """Small adapter for the exact Herdr surface Magi Squad needs.
 
-    Given a repository, every call is addressed to the one running session
-    that holds its Implementers, whatever session the calling process
-    inherited.
+    Given a repository, every call that names no other session is addressed
+    to the one running session that holds its Implementers, whatever session
+    the calling process inherited.
     """
 
     _REQUIRED_METHODS = {
@@ -422,10 +422,11 @@ class HerdrClient:
         """Fall back to the calling process's session (doctor only)."""
         self._repository = None
 
-    def sessions(self) -> tuple[HerdrSession, ...]:
-        """List the machine's sessions, rejecting a malformed listing."""
+    def sessions(self, *, strict: bool = False) -> tuple[HerdrSession, ...]:
+        """List the machine's sessions, rejecting a malformed listing and,
+        with ``strict``, one that is not valid UTF-8."""
         listing = self._decode_object(
-            self._run(("session", "list", "--json")).stdout,
+            self._run(("session", "list", "--json"), strict=strict).stdout,
             "Herdr session listing",
         )
         values = listing.get("sessions")
@@ -767,11 +768,22 @@ class HerdrClient:
                 )
         return agent
 
-    def snapshot(self) -> dict[str, object]:
-        """Read the installed session's resource inventory."""
+    def snapshot(
+        self, session: HerdrSession | None = None,
+    ) -> dict[str, object]:
+        """Read a session's resource inventory.
 
+        Without ``session`` it is the Implementers' session. With one, which
+        may be that session too, output that is not valid UTF-8 is refused,
+        because it could hide a workspace or a directory. In another session
+        nothing but this is read (#263).
+        """
         result = self._response_result(
-            self._run(("api", "snapshot")),
+            self._run(
+                ("api", "snapshot"),
+                socket_path=None if session is None else session.socket_path,
+                strict=session is not None,
+            ),
             expected_type="session_snapshot",
         )
         value = result.get("snapshot")
@@ -974,7 +986,8 @@ class HerdrClient:
             command = " ".join(("herdr", *arguments))
             raise HerdrError(
                 f"the output of {command} is not valid UTF-8") from error
-        except OSError as error:
+        # A socket path with a null character is a ValueError.
+        except (OSError, ValueError) as error:
             raise HerdrError(f"could not run Herdr: {error}") from error
         if result.returncode != 0 and not allow_failure:
             error = _decode_error_response(result.stderr or result.stdout)
@@ -1011,7 +1024,8 @@ class HerdrClient:
     def _decode_object(content: str, label: str) -> dict[str, object]:
         try:
             value = decode_json(content)
-        except ValueError as error:
+        # RecursionError: a response nested too deeply for the decoder.
+        except (ValueError, RecursionError) as error:
             raise HerdrError(f"{label} is not valid JSON: {error}") from error
         if not isinstance(value, dict):
             raise HerdrError(f"{label} must be a JSON object")
@@ -1021,7 +1035,7 @@ class HerdrClient:
 def _decode_error_response(content: str) -> tuple[str, str] | None:
     try:
         value = json.loads(content)
-    except (json.JSONDecodeError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(value, dict) or not isinstance(value.get("error"), dict):
         return None

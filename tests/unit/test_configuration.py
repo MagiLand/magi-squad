@@ -2,7 +2,9 @@
 
 import copy
 from dataclasses import replace
+import os
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -12,10 +14,14 @@ from magi_squad.initialization import (
     Configuration,
     ConfigurationError,
     Repository,
+    RetainedError,
     Worktree,
     atomic_config,
     decode_json,
     initialize_repository,
+    lies_inside,
+    list_worktrees,
+    refuse_inner_worktrees,
     remote_coordinates,
     validate_roots,
 )
@@ -481,3 +487,64 @@ class LegacyIdentityKeyTests(unittest.TestCase):
             "^Implementer and Reviewer accounts must differ$",
         ):
             Configuration.from_dict(data)
+
+
+class LiesInsideTests(unittest.TestCase):
+    def test_a_folder_that_cannot_be_compared_counts_as_inside(self) -> None:
+        # A folder can change between the question whether it exists and the
+        # comparison (#263).
+        with tempfile.TemporaryDirectory() as temporary:
+            outer, beside = Path(temporary, "outer"), Path(temporary, "beside")
+            outer.mkdir()
+            beside.mkdir()
+            self.assertFalse(lies_inside(beside, outer))
+            for error in (PermissionError, FileNotFoundError):
+                with (
+                    self.subTest(error=error),
+                    patch("magi_squad.initialization.contains",
+                          side_effect=error),
+                ):
+                    self.assertTrue(lies_inside(beside, outer))
+
+    def test_git_paths_are_read_byte_for_byte(self) -> None:
+        # Read as text, both unusual bytes become other characters (#263).
+        # No variable or setting of the caller reaches Git here.
+        environment = {
+            **{key: value for key, value in os.environ.items()
+               if not key.startswith("GIT_")},
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+            "GIT_COMMITTER_NAME": "T",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        }
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.dict(os.environ, environment, clear=True),
+        ):
+            repo = Path(temporary, "repo")
+            for arguments in (
+                ("init", "-q", str(repo)),
+                ("-C", str(repo), "commit", "-q", "--allow-empty", "-m",
+                 "base"),
+                ("-C", str(repo), "worktree", "add", "-q", "--detach",
+                 str(Path(temporary, "tree"))),
+            ):
+                subprocess.run(["git", *arguments], shell=False, check=True,
+                               capture_output=True)
+            path = b"/no\rwhere/a\xffb/tree"
+            (repo / ".git/worktrees/tree/gitdir").write_bytes(
+                path + b"/.git\n")
+            listed = list_worktrees(repo)
+            self.assertEqual(os.fsencode(listed[1].root), path)
+            self.assertIsNone(listed[1].branch)
+            self.assertEqual(listed[1].head, listed[0].head)
+            self.assertEqual(listed[0].root, repo.resolve())
+            self.assertTrue(listed[0].branch.startswith("refs/heads/"))
+            with (
+                patch("magi_squad.initialization.lies_inside",
+                      side_effect=lambda tree, _: os.fsencode(tree) == path),
+                self.assertRaises(RetainedError) as refused,
+            ):
+                refuse_inner_worktrees(repo, repo)
+            self.assertIn(r'"/no\rwhere/a\udcffb/tree"',
+                          str(refused.exception))

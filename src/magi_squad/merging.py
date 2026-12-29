@@ -29,6 +29,7 @@ from .initialization import (
     decode_json,
     git_output,
     list_worktrees,
+    refuse_inner_worktrees,
     run_git,
 )
 from .reviewer import ReviewWorktree, close_reviewer, pr_review_worktrees
@@ -927,6 +928,8 @@ def cleanup_merge(
         if not registered():
             return "already absent"
         path = owned()
+        # Git looks at no worktree in an ignored folder of this one (#263).
+        refuse_inner_worktrees(repository.primary, path)
         # Preserve uncommitted implementation work, including untracked data.
         git_output(repository.primary, "worktree", "remove", str(path))
         if path.exists() or any(

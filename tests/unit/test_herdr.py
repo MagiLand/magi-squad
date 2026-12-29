@@ -1135,6 +1135,42 @@ class SessionResolutionTests(unittest.TestCase):
             self.client().caller()
 
 
+class UnreadableResponseTests(unittest.TestCase):
+    """#263: only after a HerdrError are the other sessions asked too."""
+
+    def setUp(self) -> None:
+        self.client = HerdrClient(Path("/"))
+        self.client._resolve_executable = lambda: Path("/usr/bin/true")
+
+    def test_an_answer_that_cannot_be_decoded(self) -> None:
+        for label, value in (
+            ("nested too deeply", "[" * 200000 + "]" * 200000),
+            ("a number that is too long", "9" * 5000),
+        ):
+            text = f'{{"value": {value}}}'
+            for name, read in (
+                ("listing", self.client.sessions),
+                ("inventory", lambda: self.client.snapshot(
+                    SimpleNamespace(socket_path="/other"))),
+            ):
+                for code in (0, 1):
+                    answer = subprocess.CompletedProcess(
+                        ["herdr"], code, "" if code else text,
+                        text if code else "")
+                    with self.subTest(label, read=name, code=code), patch(
+                        "magi_squad.herdr.subprocess.run",
+                        return_value=answer,
+                    ), self.assertRaises(HerdrError):
+                        read()
+
+    def test_a_socket_path_that_the_system_does_not_take(self) -> None:
+        for path in ("/a\x00b", "/a\ud800b"):
+            with self.subTest(path=path), self.assertRaisesRegex(
+                HerdrError, "could not run Herdr"
+            ):
+                self.client.snapshot(SimpleNamespace(socket_path=path))
+
+
 class ParentProcessTests(unittest.TestCase):
     def test_the_parents_of_this_process_the_nearest_first(self) -> None:
         found = parent_processes()

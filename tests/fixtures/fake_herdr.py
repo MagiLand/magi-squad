@@ -124,6 +124,14 @@ def response(kind, **values):
     output({"id": "fixture", "result": {"type": kind, **values}})
 
 
+def not_utf8(value, before):
+    """An answer with a stray byte after the first ``before``."""
+    save()
+    sys.stdout.buffer.write(
+        json.dumps(value).encode().replace(before, before + b"\xff", 1))
+    raise SystemExit(0)
+
+
 def failure(code, message):
     save()
     print(
@@ -203,24 +211,30 @@ socket_command = "--help" not in args and (
 if args == ["--version"]:
     print("herdr fixture-discovery")
 elif args == ["session", "list", "--json"]:
-    if root["settings"].get("session_list_failure"):
-        failure("unsupported", "fixture has no session listing")
-    output(
-        root["settings"].get(
-            "session_list",
-            {
-                "sessions": [
-                    {
-                        "name": name,
-                        "default": name == PRIMARY,
-                        "running": running(name),
-                        "socket_path": socket_for(name),
-                    }
-                    for name in states
-                ]
-            },
-        )
+    # ``session_lists_left`` is how many more listings succeed; the one after
+    # them fails, or with ``session_list_not_utf8`` has a stray byte.
+    left = root["settings"].get("session_lists_left")
+    if left:
+        root["settings"]["session_lists_left"] = left - 1
+    listing = root["settings"].get(
+        "session_list",
+        {
+            "sessions": [
+                {
+                    "name": name,
+                    "default": name == PRIMARY,
+                    "running": running(name),
+                    "socket_path": socket_for(name),
+                }
+                for name in states
+            ]
+        },
     )
+    if left == 0 and root["settings"].get("session_list_not_utf8"):
+        not_utf8(listing, b'"name": "')
+    if root["settings"].get("session_list_failure") or left == 0:
+        failure("unsupported", "fixture has no session listing")
+    output(listing)
 elif socket_command and model is None:
     failure(
         "server_not_running",
@@ -282,15 +296,16 @@ elif "--help" in args:
 elif args == ["api", "snapshot"]:
     if settings.get("unreachable") or settings.get("snapshot_failure"):
         failure("unreachable", "fixture Herdr is unreachable")
-    response(
-        "session_snapshot",
-        snapshot={
-            "protocol": int(os.environ.get("FAKE_HERDR_PROTOCOL", "20")),
-            "version": "fixture",
-            "layouts": [],
-            **{k: model[k] for k in ("workspaces", "tabs", "panes", "agents")},
-        },
-    )
+    shown = {
+        "protocol": int(os.environ.get("FAKE_HERDR_PROTOCOL", "20")),
+        "version": "fixture",
+        "layouts": [],
+        **{k: model[k] for k in ("workspaces", "tabs", "panes", "agents")},
+    }
+    if settings.get("snapshot_not_utf8"):
+        not_utf8({"id": "fixture", "result": {
+            "type": "session_snapshot", "snapshot": shown}}, b'"label": "')
+    response("session_snapshot", snapshot=shown)
 elif args == ["integration", "status"]:
     print("codex: " + os.environ.get("FAKE_HERDR_INTEGRATION", "current"))
     print("claude: " + os.environ.get(
@@ -314,12 +329,8 @@ elif args == ["agent", "list"]:
         failure("list_failed", settings["agent_list_failure"])
     shown = settings.get("agent_list", [listed(a) for a in agents()])
     if settings.get("agent_list_not_utf8"):
-        # A stray byte in the first name.
-        save()
-        sys.stdout.buffer.write(json.dumps({"id": "fixture", "result": {
-            "type": "agent_list", "agents": shown,
-        }}).encode().replace(b'"name": "', b'"name": "\xff', 1))
-        raise SystemExit(0)
+        not_utf8({"id": "fixture", "result": {
+            "type": "agent_list", "agents": shown}}, b'"name": "')
     response("agent_list", agents=shown)
 elif args[:2] == ["pane", "process-info"]:
     # ``shells`` maps a pane to the process ID of its shell, or to null,
@@ -337,7 +348,8 @@ elif args[:2] == ["worktree", "open"]:
         (
             w
             for w in model["workspaces"]
-            if w.get("worktree", {}).get("checkout_path") == path
+            # Herdr gives null for a workspace that is no worktree's.
+            if (w.get("worktree") or {}).get("checkout_path") == path
         ),
         None,
     )
@@ -434,6 +446,8 @@ elif args[:2] == ["agent", "prompt"]:
     value["agent_status"] = settings.get("prompt_state", "working")
     response("agent_prompted", agent=value)
 elif args[:2] == ["workspace", "get"]:
+    if settings.get("workspace_get_failure"):
+        failure("get_failed", "fixture workspace get failed")
     value = workspace(args[2])
     response("workspace_info", workspace=value)
 elif args[:2] == ["workspace", "close"]:

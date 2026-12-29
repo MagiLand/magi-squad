@@ -147,6 +147,15 @@ Implementer that runs. Such a row warns about an agent that is still starting,
 and fails for one that has another kind. When it finds none of these, one row
 warns that no Implementer runs, or fails when a Herdr session could not be read.
 
+There is one exception to the rule that these commands use one session. Before
+Magi Squad removes a Reviewer's checkout, or starts a Reviewer in it again, it
+looks for that Reviewer's workspace in the session of the Implementers. When the
+workspace is not there, it also reads the other running sessions, and changes
+nothing in them. While one of them may still use the checkout, or cannot be
+read, the checkout stays, and the message names that session. Wait for the
+Reviewer's result, close its workspace there, or stop that session; then run the
+command again.
+
 Then initialize, substituting the two account names:
 
 ```bash
@@ -722,7 +731,11 @@ automatically, it first waits up to 30 seconds for that deletion and deletes
 the branch itself only if GitHub has not. It confirms the remote branch is
 absent, then removes its local `refs/remotes/origin/<branch>` only if that ref
 still equals the approved head.
-A changed ref or uncertain remote result retains resources and is reported. After cleanup, even if some resources were retained, it
+A changed ref or uncertain remote result retains resources and is reported.
+A worktree that holds another Git worktree of the repository stays too, also
+when the inner one is clean. The command names both; remove or move the inner
+one, and `pr cleanup` (below) finishes.
+After cleanup, even if some resources were retained, the command
 fast-forwards the primary checkout to the exact verified base commit when the
 PR targets the configured base branch, that branch is checked out, and tracked
 files have no staged or unstaged changes. It reports the starting and target
