@@ -178,9 +178,11 @@ def agents():
 
 
 def listed(value):
-    """An agent as ``agent list`` shows it. Herdr always reports the pane,
-    which a test that puts an agent into the model may leave out."""
-    return {"pane_id": f"{value['name']}-pane", **value}
+    """An agent as ``agent list`` shows it. Herdr always reports the pane and
+    the state, which a test that puts an agent into the model may leave out.
+    """
+    return {"pane_id": f"{value['name']}-pane", "agent_status": "idle",
+            **value}
 
 
 def agent(name):

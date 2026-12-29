@@ -129,6 +129,17 @@ class Fixture:
         """An agent of the fake Herdr that works in this repository."""
         return {"name": name, "cwd": str(self.f.repo), **values}
 
+    def alias(self) -> str:
+        """Another spelling of the checkout: by case where that does not
+        count, and elsewhere through a link."""
+        shouted = self.f.repo.with_name(self.f.repo.name.upper())
+        if shouted.exists():
+            return str(shouted)
+        link = self.f.root / "link"
+        if not link.is_symlink():
+            link.symlink_to(self.f.repo)
+        return str(link)
+
     def running(self, *names: str) -> None:
         self.f.herdr_settings(implementers=[
             self.agent(name) for name in names])
@@ -1139,7 +1150,12 @@ class DoctorTests(Fixture, unittest.TestCase):
              "pass", 1, [("fail", f"{ALFA} {at} fixture has the kind"
                           " 'claude', not 'codex'"),
                          ("pass", f"{BRAVO} {at} fixture")]),
+            ("another spelling", [self.agent(ALFA, cwd=self.alias())],
+             "pass", 0, [("pass", f"{ALFA} {at} fixture")]),
             ("none", [self.agent(ALFA, cwd=away)],
+             "warn", 0, [("warn", "no Implementer runs")]),
+            ("no usable directory",
+             [self.agent(ALFA, cwd=str(f.repo / "absent"))],
              "warn", 0, [("warn", "no Implementer runs")]),
         ):
             with self.subTest(name):

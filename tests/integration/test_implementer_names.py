@@ -46,17 +46,6 @@ class CallerFixture(Fixture):
         else:
             self.f.herdr_session(session, **values)
 
-    def alias(self) -> str:
-        """Another spelling of the checkout: by case where that does not
-        count, and elsewhere through a link."""
-        shouted = self.f.repo.with_name(self.f.repo.name.upper())
-        if shouted.exists():
-            return str(shouted)
-        link = self.f.root / "link"
-        if not link.is_symlink():
-            link.symlink_to(self.f.repo)
-        return str(link)
-
     def malformed(self) -> list[dict]:
         """The settings of sessions whose listing holds an entry that could
         hide the owner of an issue (REV-4 of PR #269)."""
@@ -209,6 +198,10 @@ class LaunchTests(CallerFixture, unittest.TestCase):
              "is blocked in another Herdr session"),
             ("starting", self.agent(ALFA, kind=None),
              "is starting in another Herdr session"),
+            ("another spelling", self.agent(ALFA, cwd=self.alias()),
+             "is working in another Herdr session"),
+            ("no usable directory",
+             self.agent(ALFA, cwd=str(f.repo / "absent")), None),
             ("starting under another name",
              self.agent("planner", kind=None), None),
             ("another name", self.agent("planner"), None),
@@ -766,7 +759,7 @@ class TakeoverTests(CallerFixture, unittest.TestCase):
                   " gone; could not be read: ")
         (self.f.root / "file").touch()
         for cwd in (None, "relative", "", str(self.f.root / "file"),
-                    str(self.f.repo / "README.md"),
+                    str(self.f.repo / ".agent-squad/config.json"),
                     str(self.f.root / "absent"),
                     str(self.f.repo / "absent")):
             with self.subTest(cwd=cwd):
