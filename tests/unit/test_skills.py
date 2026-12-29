@@ -7065,8 +7065,8 @@ class CheckoutInUseTests(unittest.TestCase):
                 "While another registered worktree lies inside the "
                 "implementation worktree, as §8.9 defines, the step "
                 "`implementation worktree` removes nothing and fails with "
-                "the paths of both, no later step runs, and the command "
-                "exits 3 (#263); 5. after step 4,",
+                "the paths of both, no later part of this step 4 runs, and "
+                "the command exits 3 (#263); 5. after step 4,",
                 "does not list the recorded workspace, and only when the "
                 "checkout is not possibly in use in another running Herdr "
                 "session (§8.2, #263), and reports that workspace as already "
@@ -7087,13 +7087,16 @@ class CheckoutInUseTests(unittest.TestCase):
                 "cannot be placed,",
                 "and also when the sessions cannot be listed this second "
                 "time.",
+                "Every one of these sessions is asked, also after one of "
+                "them has given a reason. The message names each session "
+                "that gave a reason,",
             )),
             ("### 8.3 ", "### 8.4 ", (
                 "3. refuses with exit 1 when an owned review worktree at the "
                 "head exists, its record names a workspace, and either that "
                 "worktree is possibly in use in another Herdr session (§8.2) "
                 "or the inventory of the Implementers' session cannot be "
-                "read;",
+                "read or is not valid UTF-8;",
                 "a review worktree for the current head that is possibly in "
                 "use in another Herdr session (exit 1, #263),",
                 "while the Reviewer may work in another session, step 3 "
@@ -7105,13 +7108,16 @@ class CheckoutInUseTests(unittest.TestCase):
                 "worktree inside” below says (#263); 2. verifies",
                 "When the session uses the recorded ID for a workspace with "
                 "another label, the message also gives the session, the ID, "
-                "and the label found (#263).",
+                "and the label found, whether `workspace get` or the fresh "
+                "inventory shows it (#263).",
                 "while the checkout is possibly in use in one of them, it "
                 "closes and removes nothing in any session and exits 3,",
                 "A registration whose folder is gone does not count, because "
                 "nothing can be lost; the folder is gone only when the "
                 "operating system reports its path as absent, and any other "
-                "error counts as inside.",
+                "error counts as inside. The tool takes each path byte for "
+                "byte as Git registered it, and asks for it before it "
+                "resolves a link in it;",
                 "One removal is left out: `doctor` removes, without "
                 "`--force`, the empty worktree that it has just made to test "
                 "`worktree_root`.",
@@ -7120,8 +7126,10 @@ class CheckoutInUseTests(unittest.TestCase):
             )),
             ("### 10.1 ", "### 10.2 ", (
                 "a worktree that holds another one (§8.9, #263), a review "
-                "checkout that may be in use in another Herdr session (§8.2, "
-                "#263),",
+                "checkout that a closing or a cleanup keeps because it may "
+                "be in use in another Herdr session (§8.2, #263; for the "
+                "same reason a launch for the same head exits `1`, §8.3 step "
+                "3),",
             )),
             ("### 10.2 ", "### 10.3 ", (
                 "the path is not a squad worktree; another worktree lies "
