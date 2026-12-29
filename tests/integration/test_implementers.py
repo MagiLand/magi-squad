@@ -140,6 +140,20 @@ class Fixture:
             link.symlink_to(self.f.repo)
         return str(link)
 
+    def unusable(self) -> list[str]:
+        """Paths, below the checkout and outside it, at which the operating
+        system finds no directory, also where shortening the text would give
+        one (REV-3 of PR #269)."""
+        found = []
+        for base in (self.f.repo / ".agent-squad", self.f.root):
+            (base / "file").touch()
+            if not (base / "loop").is_symlink():
+                (base / "loop").symlink_to("loop")
+            found += [f"{base}/{path}" for path in (
+                "file", "absent", "loop", "file/..", "absent/..", "loop/..",
+                "file/.", "absent/../file/..")]
+        return found
+
     def running(self, *names: str) -> None:
         self.f.herdr_settings(implementers=[
             self.agent(name) for name in names])
@@ -911,6 +925,16 @@ class OwnerTests(Fixture, unittest.TestCase):
                 self.f.herdr_settings(
                     implementers=[*alfa, self.agent(BRAVO)])
                 self.refused(four, 1, says + reason)
+        for cwd in self.unusable():
+            with self.subTest(cwd=cwd):
+                self.f.herdr_settings(implementers=[
+                    self.agent(ALFA, cwd=cwd), self.agent(BRAVO)])
+                self.refused(self.reviewers[:1], 1, says + ": Herdr reports"
+                             " no usable working directory for it")
+        # Alone, it gives no session either.
+        self.f.herdr_settings(implementers=[self.agent(
+            ALFA, cwd=f"{self.f.repo}/absent/..")])
+        self.refused(four, 1, "no running Herdr session holds Implementer")
         self.running(ALFA)
         self.assertEqual(self.f.cli(*self.reviewers[0])["observed_state"],
                          "working")
@@ -1155,7 +1179,8 @@ class DoctorTests(Fixture, unittest.TestCase):
             ("none", [self.agent(ALFA, cwd=away)],
              "warn", 0, [("warn", "no Implementer runs")]),
             ("no usable directory",
-             [self.agent(ALFA, cwd=str(f.repo / "absent"))],
+             [self.agent(ALFA, cwd=f"{f.repo}/absent"),
+              self.agent(BRAVO, cwd=f"{f.repo}/absent/..")],
              "warn", 0, [("warn", "no Implementer runs")]),
         ):
             with self.subTest(name):

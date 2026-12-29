@@ -201,7 +201,7 @@ class LaunchTests(CallerFixture, unittest.TestCase):
             ("another spelling", self.agent(ALFA, cwd=self.alias()),
              "is working in another Herdr session"),
             ("no usable directory",
-             self.agent(ALFA, cwd=str(f.repo / "absent")), None),
+             self.agent(ALFA, cwd=f"{f.repo}/absent/.."), None),
             ("starting under another name",
              self.agent("planner", kind=None), None),
             ("another name", self.agent("planner"), None),
@@ -403,27 +403,35 @@ class LaunchTests(CallerFixture, unittest.TestCase):
                     lambda number: first_try(number, code, issue, to)), names)
 
     def test_the_time_for_a_busy_pane_begins_with_the_first_try(self) -> None:
-        """REV-5 of PR #269: a slow listing does not use it up."""
+        """REV-5 of PR #269: neither a slow listing nor a slow first look
+        at the unfinished issues uses it up."""
         clock = [0.0]
-        agents_of = implementers.agents_of
+        waits = []
 
-        def slow(*args: object) -> object:
-            clock[0] += 6
-            return agents_of(*args)
+        def slow(function: object) -> object:
+            def once(*args: object) -> object:
+                if function not in waits:
+                    waits.append(function)
+                    clock[0] += 6
+                return function(*args)
+            return once
 
         def sleep(seconds: float) -> None:
             clock[0] += max(seconds, 0.01)
 
-        with patch.object(implementers, "agents_of", slow), patch.object(
-                implementers, "time", SimpleNamespace(
+        with patch.multiple(
+                implementers, agents_of=slow(implementers.agents_of),
+                owned_issues=slow(implementers.owned_issues),
+                time=SimpleNamespace(
                     monotonic=lambda: clock[0], sleep=sleep)):
             self.assertEqual(self.tried(
                 lambda number: "agent_pane_busy" if number < 4 else None),
                 [ALFA] * 4)
             clock[0] = 0
+            waits.clear()
             with self.assertRaises(HerdrCommandError):
                 self.tried(lambda number: "agent_pane_busy")
-        self.assertAlmostEqual(clock[0], 11, delta=0.2)
+        self.assertAlmostEqual(clock[0], 17, delta=0.2)
 
     def test_the_helper_finds_what_the_command_found(self) -> None:
         """REV-8 of PR #269: a relative PATH, below the primary checkout."""
@@ -525,9 +533,10 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
             ("another repository", self.agent(ALFA, cwd=str(f.root)),
              f"{where}, {ALFA!r}, is not an Implementer that runs: it does"
              f" not work in {f.repo}{launch}"),
-            ("no directory", self.agent(ALFA, cwd=str(f.repo / "absent")),
-             f"{where}, {ALFA!r}, is not an Implementer that runs: Herdr"
-             f" reports no usable working directory for it{launch}"),
+            *(("no directory", self.agent(ALFA, cwd=f"{f.repo}/absent{end}"),
+               f"{where}, {ALFA!r}, is not an Implementer that runs: Herdr"
+               f" reports no usable working directory for it{launch}")
+              for end in ("", "/..")),
         ):
             with self.subTest(name):
                 f.herdr_settings(implementers=[{**agent, "pane": "own"}],
@@ -561,7 +570,6 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
         entries[2]["pr"] = 1
         bravo, prefix = entries[0], entries[2]
         elsewhere = str(f.root)
-        (f.root / "file").touch()
         for name, others, left in (
             ("both gone", (), [bravo, prefix]),
             ("one runs", (self.agent(BRAVO),), [prefix]),
@@ -571,9 +579,8 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
             ("another repository", (self.agent(BRAVO, cwd=elsewhere),),
              [bravo, prefix]),
             ("no directory", (self.agent(BRAVO, cwd=None),), None),
-            ("a missing directory", (
-                self.agent(BRAVO, cwd=str(f.root / "absent")),), None),
-            ("a file", (self.agent(BRAVO, cwd=str(f.root / "file")),), None),
+            *((cwd, (self.agent(BRAVO, cwd=cwd),), None)
+              for cwd in self.unusable()),
             ("another spelling", (self.agent(BRAVO, cwd=self.alias()),),
              [prefix]),
             # That of an agent without an owner's name does not matter.
@@ -757,11 +764,7 @@ class TakeoverTests(CallerFixture, unittest.TestCase):
         self.start(1, "--to", BRAVO)
         cannot = (f"cannot tell whether {BRAVO!r}, the owner of issue #1, is"
                   " gone; could not be read: ")
-        (self.f.root / "file").touch()
-        for cwd in (None, "relative", "", str(self.f.root / "file"),
-                    str(self.f.repo / ".agent-squad/config.json"),
-                    str(self.f.root / "absent"),
-                    str(self.f.repo / "absent")):
+        for cwd in (None, "relative", "", *self.unusable()):
             with self.subTest(cwd=cwd):
                 self.called_by(ALFA, self.agent(BRAVO, cwd=cwd))
                 self.refused(1, 1, cannot + "the working directory of its"
@@ -886,18 +889,25 @@ class ConfigurationTests(CallerFixture, unittest.TestCase):
 
 
 class DiscoveryTests(Fixture, unittest.TestCase):
-    def test_each_new_method_is_required(self) -> None:
+    def test_each_new_method_and_option_is_required(self) -> None:
         """#254 part 9."""
-        for method in ("agent.list", "pane.process_info"):
-            with self.subTest(method=method):
-                self.f.env["FAKE_HERDR_SCHEMA_MISSING"] = method
+        for missing, says in (
+            ("agent.list", "agent.list"),
+            ("pane.process_info", "pane.process_info"),
+            ("PaneProcessInfoParams.pane_id", "Herdr parameter definition"
+             " PaneProcessInfoParams lacks: pane_id"),
+            ("pane process-info --pane", "herdr pane process-info --help does"
+             " not expose required syntax: --pane"),
+        ):
+            with self.subTest(missing=missing):
+                self.f.env["FAKE_HERDR_SCHEMA_MISSING"] = missing
                 rows = self.f.cli("doctor", expected=1)["diagnostics"]
                 details = [
                     d["detail"] for d in rows if d["severity"] == "fail"
                     and d["check"].endswith("discovery and integration")]
                 self.assertEqual(len(details), 2)
                 for detail in details:
-                    self.assertIn(method, detail)
+                    self.assertIn(says, detail)
 
 
 if __name__ == "__main__":

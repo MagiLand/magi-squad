@@ -48,6 +48,8 @@ results = [
     "pane_process_info",
     "ok",
 ]
+# What this Herdr lacks: a method, a result, the field of a parameter
+# definition ("AgentTarget.target"), or an option ("agent start --kind").
 missing = os.environ.get("FAKE_HERDR_SCHEMA_MISSING")
 model_path = os.environ.get("FAKE_HERDR_MODEL")
 PRIMARY = "fixture"
@@ -233,7 +235,9 @@ elif args == ["api", "schema", "--json"]:
                 "request": {
                     "$defs": {
                         name: (
-                            {"properties": {f: {} for f in names}}
+                            {"properties": {
+                                f: {} for f in names
+                                if f"{name}.{f}" != missing}}
                             if names
                             else {"type": "object"}
                         )
@@ -269,11 +273,12 @@ elif args == ["api", "schema", "--json"]:
         }
     )
 elif "--help" in args:
-    print(
+    command, _, option_name = (missing or "").rpartition(" ")
+    print(" ".join(word for word in (
         "start prompt get open remove close snapshot --kind [possible values:"
         " codex, claude] --pane --cwd --path --label --no-focus --workspace"
         " --force workspace_id"
-    )
+    ).split() if [*command.split(), "--help"] != args or word != option_name))
 elif args == ["api", "snapshot"]:
     if settings.get("unreachable") or settings.get("snapshot_failure"):
         failure("unreachable", "fixture Herdr is unreachable")

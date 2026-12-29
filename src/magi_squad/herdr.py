@@ -18,6 +18,7 @@ from .initialization import (
     ImplementerConfiguration,
     MagiSquadError,
     Repository,
+    RetainedError,
     decode_json,
     list_worktrees,
 )
@@ -298,7 +299,7 @@ class HerdrClient:
             try:
                 if self._repository is None:
                     raise HerdrError("this Herdr client has no repository")
-                checkouts = _identities(
+                checkouts = tuple(
                     w.root for w in list_worktrees(self._repository.primary)
                 )
                 self._survey = tuple(
@@ -312,7 +313,7 @@ class HerdrClient:
         return self._survey
 
     def _list_agents(
-        self, session: HerdrSession, checkouts: set[tuple[int, int]],
+        self, session: HerdrSession, checkouts: tuple[Path, ...],
     ) -> SessionAgents:
         """The agents of a session, or why it could not be read. An entry
         that is malformed makes the whole listing so: it could hide an owner
@@ -1062,7 +1063,7 @@ def not_running(agent: HerdrAgent, repository: Repository) -> str | None:
 
 
 def _listed_agent(
-    value: object, checkouts: set[tuple[int, int]],
+    value: object, checkouts: tuple[Path, ...],
     removed: tuple[Path, ...],
 ) -> HerdrAgent:
     """One entry, which Herdr's schema lets have no name, no kind while the
@@ -1084,45 +1085,112 @@ def _listed_agent(
     )
 
 
-def _identity(path: Path) -> tuple[int, int]:
-    found = os.stat(path)
-    return found.st_dev, found.st_ino
+def placed_directory(path: str) -> tuple[os.stat_result, str, tuple[str, ...]]:
+    """Where a directory is, as the operating system reads its spelling.
+
+    Returns the identity of the deepest directory on ``path`` that exists,
+    the spelling that names it, and the names below it that do not exist.
+    Every question is put to the operating system on the spelling as
+    reported; no path is resolved or normalized here, because a reading
+    worked out in this process can skip what the system would refuse and
+    end somewhere else.
+
+    Only a final name is ever set aside, and only when the system reports
+    that name itself as absent: the directory that would hold it is then
+    the spelling without it. Everything else raises: any other error, a
+    path that exists and is not a directory, a symbolic link that leads to
+    a missing path, and ``.`` or ``..`` below a missing name (#175).
+    """
+    spelling = path
+    absent: list[str] = []
+    while True:
+        try:
+            status = os.stat(spelling)
+        except FileNotFoundError:
+            pass
+        else:
+            if not stat.S_ISDIR(status.st_mode):
+                raise ValueError(f"{spelling} is not a directory")
+            return status, spelling, tuple(reversed(absent))
+        # A trailing separator would make the system follow a final link.
+        entry = spelling.rstrip("/")
+        above, name = os.path.split(entry)
+        if name in ("", ".", ".."):
+            raise ValueError(f"{spelling} is below a path that is missing")
+        try:
+            os.lstat(entry)
+        except FileNotFoundError:
+            absent.append(name)
+            spelling = above
+        else:
+            raise ValueError(f"{entry} leads to a path that is missing")
 
 
-def _identities(paths: Iterable[Path]) -> set[tuple[int, int]]:
-    """The directories behind the paths, leaving out what is not there."""
-    found = set()
+def directory_in_checkout(
+    path: str, label: str,
+    checkout: tuple[os.stat_result, str, tuple[str, ...]],
+) -> bool:
+    """Whether a directory that Herdr reports is the checkout or lies below
+    it; a directory that cannot be placed keeps every resource.
+
+    ``checkout`` is the checkout's own place from placed_directory(). The
+    directory is inside when it, or a directory above it, is the same
+    directory as the checkout. The directories above it are read from the
+    operating system as ``<spelling>/..``, ``<spelling>/../..`` and so on
+    until the root answers for its own parent, so neither a symbolic link,
+    a ``..`` nor another letter case in the spelling is interpreted here.
+    Under a checkout that is gone, the directory is inside when it lies in
+    the same existing directory under the checkout's missing names (#175).
+    """
+    home, _, home_absent = checkout
+    try:
+        current, spelling, absent = placed_directory(path)
+        if home_absent:
+            return os.path.samestat(current, home) and (
+                absent[:len(home_absent)] == home_absent
+            )
+        while not os.path.samestat(current, home):
+            spelling = f"{spelling}/.."
+            above = os.stat(spelling)
+            if os.path.samestat(above, current):
+                return False
+            current = above
+        return True
+    except (OSError, ValueError) as error:
+        raise RetainedError(
+            f"cannot resolve {label} {path}: {error}"
+        ) from None
+
+
+def _places(
+    paths: Iterable[Path],
+) -> list[tuple[os.stat_result, str, tuple[str, ...]]]:
+    """The place of each directory, leaving out one that cannot be read."""
+    found = []
     for path in paths:
-        with contextlib.suppress(OSError):
-            found.add(_identity(path))
+        with contextlib.suppress(OSError, ValueError):
+            found.append(placed_directory(str(path)))
     return found
 
 
 def _is_inside(
-    cwd: object, checkouts: set[tuple[int, int]], removed: tuple[Path, ...],
+    cwd: object, checkouts: tuple[Path, ...], removed: tuple[Path, ...],
 ) -> bool | None:
     """Whether an agent's directory is, or is below, one of the checkouts;
-    null when it is not a usable directory (§8.2).
-
-    Directories are compared by their identity in the file system, because
-    one directory can have several spellings, for example where case does not
-    count. A removed worktree has only its path left.
-    """
-    if (
-        not isinstance(cwd, str) or "\x00" in cwd
-        or not Path(cwd).is_absolute()
-    ):
+    null when it is not a usable directory (§8.2). One that does not exist
+    is usable only in a removed worktree, while nothing exists there."""
+    if not isinstance(cwd, str) or not os.path.isabs(cwd):
         return None
     try:
-        resolved = Path(cwd).resolve()
-        path = (resolved, *resolved.parents)
-        if any(root in path for root in removed):
-            return True
-        if not stat.S_ISDIR(os.stat(resolved).st_mode):
-            return None
-        return any(_identity(part) in checkouts for part in path)
-    except (OSError, RuntimeError):
+        absent = placed_directory(cwd)[2]
+        inside = any(
+            directory_in_checkout(cwd, "the working directory", place)
+            for place in _places(removed if absent else checkouts)
+            if place[2] or not absent
+        )
+    except (OSError, ValueError, RetainedError):
         return None
+    return inside or (None if absent else False)
 
 
 def parent_processes() -> list[int]:

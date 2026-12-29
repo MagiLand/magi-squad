@@ -765,6 +765,54 @@ class SessionResolutionTests(unittest.TestCase):
                     f" working in {self.primary}; sessions examined: fixture",
                 )
 
+    def test_where_an_agent_works(self) -> None:
+        """§8.2: in a checkout, elsewhere, or null where the operating system
+        finds no directory (REV-3 of PR #269)."""
+        for base in (self.primary, self.outside):
+            (base / "file").touch()
+            (base / "loop").symlink_to("loop")
+            (base / "dangling").symlink_to("absent")
+        removed = self.root / "removed"
+        link = self.root / "link"
+        link.symlink_to(self.root)
+
+        def here(cwd: object) -> bool | None:
+            self.sessions({"implementer": {"cwd": str(cwd)}})
+            client = HerdrClient(
+                self.primary, repository=self.repository,
+                executable=PROJECT_ROOT / "tests/fixtures/fake_herdr.py",
+                removed_worktrees=(removed,))
+            (found,) = client.survey()
+            return found.agents[0].here
+
+        unusable = [
+            f"{base}/{path}{end}" for base in (self.primary, self.outside)
+            for path in ("file", "absent", "loop", "dangling")
+            for end in ("", "/", "/.", "/..", "/../sub")]
+        for expected, paths in (
+            (True, (self.primary, self.primary / "sub", self.linked,
+                    f"{self.primary}/sub/..", f"{self.primary}/",
+                    f"{self.outside}/../repository/sub",
+                    link / "repository/sub", f"{link}/linked/.",
+                    # Nothing exists at the removed worktree.
+                    removed, removed / "below", link / "removed/below")),
+            (False, (self.outside, self.root, "/", f"{self.primary}/..",
+                     f"{self.primary}/sub/../../outside", link)),
+            (None, (*unusable, "repository", "", f"{self.root}/removed-2",
+                    f"{removed}/..", f"{removed}/../repository",
+                    f"{self.outside}/absent/../../removed",
+                    f"{self.outside}/file/../../removed",
+                    f"{self.primary}/removed", "/a\0b", "/a\ud800",
+                    "/" + "a" * 5000)),
+        ):
+            for path in paths:
+                with self.subTest(path=str(path)[:200]):
+                    self.assertIs(here(path), expected)
+        # It is no checkout once something exists there again.
+        removed.mkdir()
+        self.assertIs(here(removed), False)
+        self.assertIsNone(here(removed / "below"))
+
     def test_a_session_matches_through_any_implementer(self) -> None:
         """#128 part 5 and #254 part 3: one that runs there is enough, and
         the owner of a pull request must be one that runs."""

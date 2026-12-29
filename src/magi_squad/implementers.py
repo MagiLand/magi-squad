@@ -169,13 +169,10 @@ def start_first_free(
 ) -> str:
     """Start the Implementer under the first name that Herdr accepts."""
     found = agents_of(client, session)
-    deadline = time.monotonic() + SHELL_READY_TIMEOUT_SECONDS
+    names = free_names(repository, found)
     taken: set[str] = set()
-    # The records are read again for each try, because an unfinished issue
-    # can have been given to a free name in the meantime.
-    while names := [
-        name for name in free_names(repository, found) if name not in taken
-    ]:
+    deadline = time.monotonic() + SHELL_READY_TIMEOUT_SECONDS
+    while names:
         try:
             client.start_agent(
                 names[0], repository.configuration.implementer.kind, pane,
@@ -194,6 +191,11 @@ def start_first_free(
             else:
                 # The launch command itself has not ended yet.
                 time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+        # An unfinished issue can have been given to a free name meanwhile.
+        names = [
+            name for name in free_names(repository, found)
+            if name not in taken
+        ]
     raise MagiSquadError(NO_FREE_NAME)
 
 
