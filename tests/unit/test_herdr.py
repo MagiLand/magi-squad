@@ -11,7 +11,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from tests._support import PROJECT_ROOT, SRC_ROOT, add_src_to_path
+from tests._support import (
+    PROJECT_ROOT, SRC_ROOT, add_src_to_path, longest_directory,
+)
 
 add_src_to_path()
 
@@ -349,6 +351,24 @@ class PaneDirectoryTests(unittest.TestCase):
             self.dangling()))
         self.assertIn("leads to a path that is missing", self.refused(
             f"{self.dangling()}/"))
+
+    def test_directory_with_the_longest_path_is_placed(self) -> None:
+        """REV-15 of PR #269: the text of the paths above it would be longer
+        than the system takes. Many short names need more than one step."""
+        open_before = len(os.listdir("/dev/fd"))
+        for size in (200, 1):
+            for base, expected in ((self.checkout, True),
+                                   (self.other, False)):
+                path = longest_directory(self, base, size)
+                # The right to search a directory is enough, as elsewhere.
+                os.chmod(path, 0o100)
+                with self.subTest(size=size, base=base.name):
+                    with self.assertRaises(OSError) as caught:
+                        os.stat(f"{path}/..")
+                    self.assertEqual(
+                        caught.exception.errno, errno.ENAMETOOLONG)
+                    self.assertIs(self.inside(path), expected)
+        self.assertEqual(len(os.listdir("/dev/fd")), open_before)
 
     def dangling(self) -> Path:
         link = self.root / "nowhere"
@@ -808,6 +828,10 @@ class SessionResolutionTests(unittest.TestCase):
             for path in paths:
                 with self.subTest(path=str(path)[:200]):
                     self.assertIs(here(path), expected)
+        for base, expected in ((self.linked, True), (self.outside, False)):
+            with self.subTest("the longest path", base=base.name):
+                self.assertIs(
+                    here(longest_directory(self, base, 200)), expected)
         # It is no checkout once something exists there again.
         removed.mkdir()
         self.assertIs(here(removed), False)

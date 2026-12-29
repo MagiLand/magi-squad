@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 import contextlib
 from dataclasses import dataclass
+import errno
 import json
 import os
 from pathlib import Path
@@ -1126,6 +1127,37 @@ def placed_directory(path: str) -> tuple[os.stat_result, str, tuple[str, ...]]:
             raise ValueError(f"{entry} leads to a path that is missing")
 
 
+def _directories_above(spelling: str) -> Iterator[os.stat_result]:
+    """The directories above one, nearest first and without an end, because
+    the root is its own parent.
+
+    They are read as ``<spelling>/..``, ``<spelling>/../..`` and so on. When
+    the system refuses that text only for its length, the reading goes on
+    from the last directory itself, which is opened for that with no more
+    than the right to search it (REV-15 of PR #269).
+    """
+    search = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+    handle: int | None = None
+    try:
+        while True:
+            try:
+                above = os.stat(f"{spelling}/..", dir_fd=handle)
+            except OSError as error:
+                if error.errno != errno.ENAMETOOLONG:
+                    raise
+                reached = os.open(
+                    spelling, search | os.O_DIRECTORY, dir_fd=handle)
+                if handle is not None:
+                    os.close(handle)
+                handle, spelling = reached, "."
+                continue
+            spelling = f"{spelling}/.."
+            yield above
+    finally:
+        if handle is not None:
+            os.close(handle)
+
+
 def directory_in_checkout(
     path: str, label: str,
     checkout: tuple[os.stat_result, str, tuple[str, ...]],
@@ -1136,9 +1168,9 @@ def directory_in_checkout(
     ``checkout`` is the checkout's own place from placed_directory(). The
     directory is inside when it, or a directory above it, is the same
     directory as the checkout. The directories above it are read from the
-    operating system as ``<spelling>/..``, ``<spelling>/../..`` and so on
-    until the root answers for its own parent, so neither a symbolic link,
-    a ``..`` nor another letter case in the spelling is interpreted here.
+    operating system (_directories_above) until the root answers for its
+    own parent, so neither a symbolic link, a ``..`` nor another letter
+    case in the spelling is interpreted here.
     Under a checkout that is gone, the directory is inside when it lies in
     the same existing directory under the checkout's missing names (#175).
     """
@@ -1149,12 +1181,12 @@ def directory_in_checkout(
             return os.path.samestat(current, home) and (
                 absent[:len(home_absent)] == home_absent
             )
-        while not os.path.samestat(current, home):
-            spelling = f"{spelling}/.."
-            above = os.stat(spelling)
-            if os.path.samestat(above, current):
-                return False
-            current = above
+        with contextlib.closing(_directories_above(spelling)) as parents:
+            while not os.path.samestat(current, home):
+                above = next(parents)
+                if os.path.samestat(above, current):
+                    return False
+                current = above
         return True
     except (OSError, ValueError) as error:
         raise RetainedError(

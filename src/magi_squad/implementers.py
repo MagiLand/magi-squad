@@ -173,6 +173,7 @@ def start_first_free(
     taken: set[str] = set()
     deadline = time.monotonic() + SHELL_READY_TIMEOUT_SECONDS
     while names:
+        busy = None
         try:
             client.start_agent(
                 names[0], repository.configuration.implementer.kind, pane,
@@ -183,19 +184,19 @@ def start_first_free(
             if error.code == "agent_name_taken":
                 # Another launch was faster.
                 taken.add(names[0])
-            elif (
-                error.code != "agent_pane_busy"
-                or time.monotonic() >= deadline
-            ):
+            elif error.code != "agent_pane_busy":
                 raise
             else:
                 # The launch command itself has not ended yet.
+                busy = error
                 time.sleep(min(0.1, max(0, deadline - time.monotonic())))
         # An unfinished issue can have been given to a free name meanwhile.
         names = [
             name for name in free_names(repository, found)
             if name not in taken
         ]
+        if busy is not None and time.monotonic() >= deadline:
+            raise busy
     raise MagiSquadError(NO_FREE_NAME)
 
 

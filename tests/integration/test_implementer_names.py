@@ -17,6 +17,7 @@ from magi_squad.initialization import (
     NAME_WORDS, load_initialized_repository,
 )
 
+from tests._support import FakeClock
 from tests.integration.test_events import read_events
 from tests.integration.test_implementers import (
     ALFA, BRAVO, Fixture, PREFIX,
@@ -432,6 +433,34 @@ class LaunchTests(CallerFixture, unittest.TestCase):
             with self.assertRaises(HerdrCommandError):
                 self.tried(lambda number: "agent_pane_busy")
         self.assertAlmostEqual(clock[0], 17, delta=0.2)
+
+    def test_no_try_after_the_time_for_a_busy_pane(self) -> None:
+        """REV-16 of PR #269: the look at the unfinished issues before a
+        further try can use the time up. After a name that is taken there is
+        no such limit."""
+        owned = implementers.owned_issues
+        for code, names in (("agent_pane_busy", None),
+                            ("agent_name_taken", [ALFA, BRAVO])):
+            clock, looks, tries = FakeClock(), [], []
+
+            def slow(*args: object) -> object:
+                looks.append(args)
+                clock.now += 8 * (len(looks) == 2)
+                return owned(*args)
+
+            def answer(number: int) -> str | None:
+                tries.append(number)
+                return code if number == 1 else None
+
+            with self.subTest(code), patch.multiple(
+                    implementers, owned_issues=slow, time=clock):
+                if names is None:
+                    with self.assertRaises(HerdrCommandError) as caught:
+                        self.tried(answer)
+                    self.assertEqual(
+                        (caught.exception.code, tries), (code, [1]))
+                else:
+                    self.assertEqual(self.tried(answer), names)
 
     def test_the_helper_finds_what_the_command_found(self) -> None:
         """REV-8 of PR #269: a relative PATH, below the primary checkout."""

@@ -1,5 +1,6 @@
 """Import helpers and test doubles shared by the deterministic tests."""
 
+import os
 from pathlib import Path
 import shutil
 import sys
@@ -14,6 +15,23 @@ def add_src_to_path() -> None:
     """Import the src-layout package without installation."""
     if str(SRC_ROOT) not in sys.path:
         sys.path.insert(0, str(SRC_ROOT))
+
+
+def longest_directory(
+    case: unittest.TestCase, base: Path, size: int,
+) -> str:
+    """Create a directory below ``base`` whose path is as long as the system
+    takes, of names with ``size`` characters, and return that path."""
+    limit = os.pathconf(base, "PC_PATH_MAX") - 1
+    path = str(base)
+    while left := limit - len(os.fsencode(path)):
+        part = min(size + 1, left)
+        part += left - part == 1
+        path += "/" + "d" * (part - 1)
+        os.mkdir(path)
+        # One by one: shutil.rmtree keeps a descriptor open for each level.
+        case.addCleanup(os.rmdir, path)
+    return path
 
 
 def write_old_layout(source: Path) -> None:
