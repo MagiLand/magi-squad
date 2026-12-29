@@ -5755,11 +5755,13 @@ class LaunchSkillTests(unittest.TestCase):
                 "directory below one of them. Directories are compared by "
                 "their identity in the file system, so another spelling of "
                 "the same directory counts too, for example on a volume "
-                "where upper and lower case are the same. A working "
-                "directory that is null, is not an absolute path, does not "
-                "exist, or is not a directory is one that could not be read: "
-                "the agent does not run, and §5.2 says what that means for a "
-                "takeover.",
+                "where upper and lower case are the same. The operating "
+                "system is asked about the path as Herdr reports it, without "
+                "shortening it first, so `missing/..` and `file/..` name no "
+                "directory. A working directory that is null, is not an "
+                "absolute path, does not exist, or is not a directory is one "
+                "that could not be read: the agent does not run, and §5.2 "
+                "says what that means for a takeover.",
                 "4. counts a session whose listing fails or is malformed as "
                 "one that could not be read. One bad entry makes the whole "
                 "listing malformed, because it could hide an owner: an entry "
