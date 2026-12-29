@@ -432,6 +432,12 @@ def repository_path(path: str) -> str:
         raise MagiSquadError(
             "forge get refuses a path with a control character"
         )
+    if path != path.strip():
+        # urllib drops whitespace at the end of a URL, so the request would
+        # name another path than the one that the rules below check (#264).
+        raise MagiSquadError(
+            "forge get refuses a path that begins or ends with whitespace"
+        )
     route = path.split("?", 1)[0]
     if _ENCODED_SEPARATOR.search(route):
         raise MagiSquadError(

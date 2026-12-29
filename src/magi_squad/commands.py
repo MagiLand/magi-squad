@@ -1028,6 +1028,18 @@ def read_origin(read: Callable[[int], T], option: str, number: int) -> T:
         ) from None
 
 
+def one_line_title(title: str, name: str) -> str:
+    """``title`` without the whitespace around it. An empty one, and one
+    that ``str.splitlines()`` splits, raise an error that begins with
+    ``name`` (#264)."""
+    title = title.strip()
+    if not title:
+        raise MagiSquadError(f"{name} must not be empty")
+    if len(title.splitlines()) > 1:
+        raise MagiSquadError(f"{name} must be one line")
+    return title
+
+
 def create_issue(
     forge: Forge,
     title: str,
@@ -1037,11 +1049,7 @@ def create_issue(
     from_pr: int | None = None,
 ) -> dict:
     """File follow-up work for triage under the CLI-written NOTE line."""
-    title = title.strip()
-    if not title:
-        raise MagiSquadError("issue create title must not be empty")
-    if len(title.splitlines()) > 1:
-        raise MagiSquadError("issue create title must be one line")
+    title = one_line_title(title, "issue create title")
     prose = note_prose(body, "issue create")
     text = render_line("note", role=forge.role)
     origins = []
@@ -1296,6 +1304,9 @@ def load_threads(value: object) -> list[FindingInput]:
         )
         for key in ("severity", "category", "title", "path", "body"):
             V.require_string(item[key], f"thread.{key}")
+        # The Findings list is read as lines, without the whitespace around
+        # it, so only such a title reads back as the thread has it (#264).
+        title = one_line_title(item["title"], "thread.title")
         deferred = item.get("deferred", False)
         if not isinstance(deferred, bool):
             raise MagiSquadError("thread.deferred must be a boolean")
@@ -1317,7 +1328,9 @@ def load_threads(value: object) -> list[FindingInput]:
         render_line(
             "finding",
             finding="REV-1",
-            **{k: item[k] for k in ("severity", "category", "title")},
+            severity=item["severity"],
+            category=item["category"],
+            title=title,
         )
         for label in (
             "Problem",
@@ -1350,7 +1363,7 @@ def load_threads(value: object) -> list[FindingInput]:
             FindingInput(
                 item["severity"],
                 item["category"],
-                item["title"],
+                title,
                 anchor,
                 item["body"],
                 deferred,
@@ -1398,7 +1411,6 @@ def compose_review(
         for name in REVIEW_SECTIONS
         if name in texts or name != "Merge hold"
     )
-    # A title may hold a separator such as U+2028 that the list parser splits.
     validate_review_body(body)
     return body
 
