@@ -5719,11 +5719,13 @@ class LaunchSkillTests(unittest.TestCase):
                 "again by hand, without a name, looks gone, which is why an "
                 "Implementer is restarted only with the launch command "
                 "(§4.1).",
-                "A takeover reads the record again under this lock; when the "
-                "owner is no longer the one that it checked, or a record has "
-                "appeared, it exits 4 and changes nothing. So of two "
-                "takeovers of one issue at the same moment, one succeeds "
-                "(#254).",
+                "A takeover reads the record before it lists the agents, so "
+                "that an Implementer which starts after the listing and "
+                "takes the issue over is not missed, and again under this "
+                "lock; when the owner is no longer the one that it checked, "
+                "or a record has appeared, it exits 4 and changes nothing. "
+                "So of two takeovers of one issue at the same moment, one "
+                "succeeds (#254).",
             )),
             ("### 7.6 ", "### 7.7 ", (
                 "or, after a takeover of an issue without a pull request, "
@@ -5746,9 +5748,25 @@ class LaunchSkillTests(unittest.TestCase):
                 "An Implementer runs when a live agent has an Implementer "
                 "name and the kind `implementer.kind`, and works in this "
                 "repository. An agent *is starting* while Herdr lists it "
-                "with a null kind, and then it does not run yet.",
+                "with a null kind, and then it does not run yet. An agent "
+                "*works in this repository* when its working directory, "
+                "after resolving symbolic links, is the primary checkout, "
+                "one of the repository's registered Git worktrees, or a "
+                "directory below one of them. Directories are compared by "
+                "their identity in the file system, so another spelling of "
+                "the same directory counts too, for example on a volume "
+                "where upper and lower case are the same. A working "
+                "directory that is null, is not an absolute path, does not "
+                "exist, or is not a directory is one that could not be read: "
+                "the agent does not run, and §5.2 says what that means for a "
+                "takeover.",
                 "4. counts a session whose listing fails or is malformed as "
-                "one that could not be read;",
+                "one that could not be read. One bad entry makes the whole "
+                "listing malformed, because it could hide an owner: an entry "
+                "without a pane ID, with a state that is none of Herdr's "
+                "five, or with a name or a kind that is neither null nor a "
+                "non-empty string, and two entries with the same name or the "
+                "same pane. So does output that is not valid UTF-8;",
                 "**The caller's own pane (#254).** `implementer name`, and "
                 "`issue start` and `issue reassign` without `--to`, find the "
                 "Implementer that calls them. They list the agents of every "
@@ -5804,19 +5822,20 @@ class LaunchSkillTests(unittest.TestCase):
                 "arguments>...]`, with Herdr's own time limit, under the "
                 "first free name in the order of the pool. On "
                 "`agent_name_taken` it goes on with the next free name, and "
-                "on `agent_pane_busy` it tries again for 5 seconds, as "
-                "`reviewer launch` does. Any other failure ends it, and it "
-                "prints one line with the reason in the pane. After "
-                "`agent_not_ready` it prints nothing, because the agent has "
-                "its name and waits there for an answer, such as the trust "
-                "question. After `timeout` the program may still run in the "
-                "pane without a name, and the line says to exit it and "
-                "launch again. The exit code of the command covers the "
-                "checks only. The agent is never renamed. Nothing in the "
-                "tool stops an agent from typing the command into another "
-                "pane through Herdr, as it could run `herdr agent start` "
-                "there, so the skill says that only the Developer runs it "
-                "(§12.2 rule 1).",
+                "on `agent_pane_busy` it tries again until 5 seconds after "
+                "its first try, as `reviewer launch` does. Before each "
+                "further try it reads the owners of the unfinished issues "
+                "again. Any other failure ends it, and it prints one line "
+                "with the reason in the pane. After `agent_not_ready` it "
+                "prints nothing, because the agent has its name and waits "
+                "there for an answer, such as the trust question. After "
+                "`timeout` the program may still run in the pane without a "
+                "name, and the line says to exit it and launch again. The "
+                "exit code of the command covers the checks only. The agent "
+                "is never renamed. Nothing in the tool stops an agent from "
+                "typing the command into another pane through Herdr, as it "
+                "could run `herdr agent start` there, so the skill says that "
+                "only the Developer runs it (§12.2 rule 1).",
             )),
             ("### 8.7 ", "### 8.8 ", (
                 "When the owner has exited, the Developer says “Continue "
@@ -6037,8 +6056,8 @@ class LaunchSkillTests(unittest.TestCase):
                 "Implementer, its issues look as if their owner had exited, "
                 "and another Implementer could take them over while it still "
                 "edits their files. A name given with `herdr agent rename` "
-                "does not help, because Herdr clears it when the agent "
-                "begins a new session.",
+                "is not reliable: Claude Code lost it when the agent began a "
+                "new session.",
                 "When the launch refuses and you cannot remove the cause, "
                 "start the agent by hand. Choose a name of that list which "
                 "no live agent and no unfinished issue has. Herdr starts an "
@@ -6054,12 +6073,13 @@ class LaunchSkillTests(unittest.TestCase):
                 "Implementer account. Begin a new agent session (`/new`) in "
                 "the pane for each issue. The Implementer whose name is "
                 "recorded for an issue is its owner: requests for a review "
-                "name the owner, and results go to it. A started issue "
-                "without a recorded owner, such as one that was started "
-                "before v1.0.0, belongs to the *bare prefix*, which is "
+                "name the owner, and results go to it. A started issue whose "
+                "worktree has no ownership record, or has one that a version "
+                "before v1.0.0 wrote, belongs to the *bare prefix*, which is "
                 "`implementer.agent_name` without a word. An agent with that "
                 "name still counts as an Implementer, but the launch never "
-                "gives the name out.",
+                "gives the name out. A damaged record gives no owner: the "
+                "command that needs it names the file and stops.",
                 "Each Implementer finds out its own name with `magi-squad "
                 "implementer name`. When the command cannot show which pane "
                 "is the agent's own, for example because the agent's sandbox "
@@ -6080,8 +6100,11 @@ class LaunchSkillTests(unittest.TestCase):
                 "Implementer that calls them. `doctor` names the session it "
                 "found, and its “Herdr Implementer session” row warns when "
                 "no Implementer runs. It has one “Implementer identity” row "
-                "for each Implementer that runs, and one warning when none "
-                "does.",
+                "for each Implementer that runs. Such a row warns about an "
+                "agent that is still starting, and fails for one that has "
+                "another kind. When it finds none of these, one row warns "
+                "that no Implementer runs, or fails when a Herdr session "
+                "could not be read.",
                 "After a takeover it records none until you have answered "
                 "whether you keep the merge.",
                 "- An Implementer that runs under the configured name goes "
@@ -6145,11 +6168,12 @@ class LaunchSkillTests(unittest.TestCase):
                 "its name until it exits.",
                 "**Owner**: The Implementer that an issue and its pull "
                 "request belong to, by the name in the ownership record of "
-                "the issue's worktree. A started issue whose record holds no "
-                "name, or that has no record, belongs to the bare prefix; a "
-                "pull request that no record names has no owner. Review "
-                "requests name the owner, and only the owner receives the "
-                "results and acts on them.",
+                "the issue's worktree. A started issue without a record, or "
+                "with a valid record from before v1.0.0, which holds no "
+                "name, belongs to the bare prefix; a damaged record gives no "
+                "owner, and a pull request that no record names has none. "
+                "Review requests name the owner, and only the owner receives "
+                "the results and acts on them.",
                 "**Takeover**: An Implementer becomes the owner of a started "
                 "issue whose owner is gone, which means that no live agent "
                 "with the owner's name works in this repository. The "

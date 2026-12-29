@@ -24,7 +24,7 @@ The name under which an Implementer runs: the *bare prefix*, which the configura
 _Avoid_: agent ID, configured name
 
 **Owner**:
-The Implementer that an issue and its pull request belong to, by the name in the ownership record of the issue's worktree. A started issue whose record holds no name, or that has no record, belongs to the bare prefix; a pull request that no record names has no owner. Review requests name the owner, and only the owner receives the results and acts on them.
+The Implementer that an issue and its pull request belong to, by the name in the ownership record of the issue's worktree. A started issue without a record, or with a valid record from before v1.0.0, which holds no name, belongs to the bare prefix; a damaged record gives no owner, and a pull request that no record names has none. Review requests name the owner, and only the owner receives the results and acts on them.
 _Avoid_: assignee, holder
 
 **Takeover**:

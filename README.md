@@ -78,8 +78,8 @@ The agent keeps its name until it exits, also through a new agent session
 start again by typing `codex` or `claude` has no name: it cannot work as an
 Implementer, its issues look as if their owner had exited, and another
 Implementer could take them over while it still edits their files. A name given
-with `herdr agent rename` does not help, because Herdr clears it when the agent
-begins a new session.
+with `herdr agent rename` is not reliable: Claude Code lost it when the agent
+began a new session.
 
 When the launch refuses and you cannot remove the cause, start the agent by
 hand. Choose a name of that list which no live agent and no unfinished issue
@@ -121,10 +121,11 @@ same Herdr session. All of them have the same kind and share the one
 Implementer account. Begin a new agent session (`/new`) in the pane for each
 issue. The Implementer whose name is recorded for an issue is its owner:
 requests for a review name the owner, and results go to it. A started issue
-without a recorded owner, such as one that was started before v1.0.0, belongs to
-the *bare prefix*, which is `implementer.agent_name` without a word. An agent
-with that name still counts as an Implementer, but the launch never gives the
-name out.
+whose worktree has no ownership record, or has one that a version before v1.0.0
+wrote, belongs to the *bare prefix*, which is `implementer.agent_name` without a
+word. An agent with that name still counts as an Implementer, but the launch
+never gives the name out. A damaged record gives no owner: the command that needs
+it names the file and stops.
 
 Each Implementer finds out its own name with `magi-squad implementer name`. When
 the command cannot show which pane is the agent's own, for example because the
@@ -142,7 +143,9 @@ without `--to`, read every running session to find the Implementer that calls
 them.
 `doctor` names the session it found, and its “Herdr Implementer session” row
 warns when no Implementer runs. It has one “Implementer identity” row for each
-Implementer that runs, and one warning when none does.
+Implementer that runs. Such a row warns about an agent that is still starting,
+and fails for one that has another kind. When it finds none of these, one row
+warns that no Implementer runs, or fails when a Herdr session could not be read.
 
 Then initialize, substituting the two account names:
 
@@ -170,10 +173,10 @@ for account, branch, merge method, and directory settings.
 
 `doctor` checks both forge identities, Reviewer permission, the remote base
 branch, Herdr contracts and integrations, installed skills, writable roots,
-disposable worktree creation/removal, and orphaned resources. It is a
-warning when no Implementer runs. `--live-reviewer` additionally starts a disposable
-Reviewer, checks readiness and trust behavior, and closes it; it sends no
-review request. If startup needs a human answer, follow the reported pane and
+disposable worktree creation/removal, and orphaned resources. That no
+Implementer runs is only a warning. `--live-reviewer` additionally starts a
+disposable Reviewer, checks readiness and trust behavior, and closes it; it sends
+no review request. If startup needs a human answer, follow the reported pane and
 resource information. Never have an agent answer a trust or permission dialog.
 
 ### Forgejo setup
