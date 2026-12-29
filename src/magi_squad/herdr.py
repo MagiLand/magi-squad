@@ -422,10 +422,11 @@ class HerdrClient:
         """Fall back to the calling process's session (doctor only)."""
         self._repository = None
 
-    def sessions(self) -> tuple[HerdrSession, ...]:
-        """List the machine's sessions, rejecting a malformed listing."""
+    def sessions(self, *, strict: bool = False) -> tuple[HerdrSession, ...]:
+        """List the machine's sessions, rejecting a malformed listing and,
+        with ``strict``, one that is not valid UTF-8."""
         listing = self._decode_object(
-            self._run(("session", "list", "--json")).stdout,
+            self._run(("session", "list", "--json"), strict=strict).stdout,
             "Herdr session listing",
         )
         values = listing.get("sessions")
@@ -985,7 +986,8 @@ class HerdrClient:
             command = " ".join(("herdr", *arguments))
             raise HerdrError(
                 f"the output of {command} is not valid UTF-8") from error
-        except OSError as error:
+        # A socket path with a null character is a ValueError.
+        except (OSError, ValueError) as error:
             raise HerdrError(f"could not run Herdr: {error}") from error
         if result.returncode != 0 and not allow_failure:
             error = _decode_error_response(result.stderr or result.stdout)
@@ -1022,7 +1024,7 @@ class HerdrClient:
     def _decode_object(content: str, label: str) -> dict[str, object]:
         try:
             value = decode_json(content)
-        # A response nested too deeply for the decoder is refused as well.
+        # RecursionError: a response nested too deeply for the decoder.
         except (ValueError, RecursionError) as error:
             raise HerdrError(f"{label} is not valid JSON: {error}") from error
         if not isinstance(value, dict):
@@ -1033,7 +1035,7 @@ class HerdrClient:
 def _decode_error_response(content: str) -> tuple[str, str] | None:
     try:
         value = json.loads(content)
-    except (json.JSONDecodeError, TypeError, RecursionError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(value, dict) or not isinstance(value.get("error"), dict):
         return None

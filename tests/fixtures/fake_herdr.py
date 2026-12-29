@@ -124,12 +124,11 @@ def response(kind, **values):
     output({"id": "fixture", "result": {"type": kind, **values}})
 
 
-def not_utf8(kind, before, **values):
-    """A response with a stray byte after the first ``before``."""
+def not_utf8(value, before):
+    """An answer with a stray byte after the first ``before``."""
     save()
-    text = json.dumps({"id": "fixture", "result": {"type": kind, **values}})
     sys.stdout.buffer.write(
-        text.encode().replace(before, before + b"\xff", 1))
+        json.dumps(value).encode().replace(before, before + b"\xff", 1))
     raise SystemExit(0)
 
 
@@ -212,28 +211,30 @@ socket_command = "--help" not in args and (
 if args == ["--version"]:
     print("herdr fixture-discovery")
 elif args == ["session", "list", "--json"]:
-    # ``session_lists_left`` is how many more listings succeed.
+    # ``session_lists_left`` is how many more listings succeed; the one after
+    # them fails, or with ``session_list_not_utf8`` has a stray byte.
     left = root["settings"].get("session_lists_left")
     if left:
         root["settings"]["session_lists_left"] = left - 1
+    listing = root["settings"].get(
+        "session_list",
+        {
+            "sessions": [
+                {
+                    "name": name,
+                    "default": name == PRIMARY,
+                    "running": running(name),
+                    "socket_path": socket_for(name),
+                }
+                for name in states
+            ]
+        },
+    )
+    if left == 0 and root["settings"].get("session_list_not_utf8"):
+        not_utf8(listing, b'"name": "')
     if root["settings"].get("session_list_failure") or left == 0:
         failure("unsupported", "fixture has no session listing")
-    output(
-        root["settings"].get(
-            "session_list",
-            {
-                "sessions": [
-                    {
-                        "name": name,
-                        "default": name == PRIMARY,
-                        "running": running(name),
-                        "socket_path": socket_for(name),
-                    }
-                    for name in states
-                ]
-            },
-        )
-    )
+    output(listing)
 elif socket_command and model is None:
     failure(
         "server_not_running",
@@ -302,7 +303,8 @@ elif args == ["api", "snapshot"]:
         **{k: model[k] for k in ("workspaces", "tabs", "panes", "agents")},
     }
     if settings.get("snapshot_not_utf8"):
-        not_utf8("session_snapshot", b'"label": "', snapshot=shown)
+        not_utf8({"id": "fixture", "result": {
+            "type": "session_snapshot", "snapshot": shown}}, b'"label": "')
     response("session_snapshot", snapshot=shown)
 elif args == ["integration", "status"]:
     print("codex: " + os.environ.get("FAKE_HERDR_INTEGRATION", "current"))
@@ -327,7 +329,8 @@ elif args == ["agent", "list"]:
         failure("list_failed", settings["agent_list_failure"])
     shown = settings.get("agent_list", [listed(a) for a in agents()])
     if settings.get("agent_list_not_utf8"):
-        not_utf8("agent_list", b'"name": "', agents=shown)
+        not_utf8({"id": "fixture", "result": {
+            "type": "agent_list", "agents": shown}}, b'"name": "')
     response("agent_list", agents=shown)
 elif args[:2] == ["pane", "process-info"]:
     # ``shells`` maps a pane to the process ID of its shell, or to null,

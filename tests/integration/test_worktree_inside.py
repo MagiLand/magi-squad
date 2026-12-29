@@ -264,12 +264,17 @@ class WorktreeInsideTests(CheckoutTestCase):
         # hide that error when it were resolved first.
         outer = Path(self.review_worktree("create")["path"])
         (self.f.root / "a-file").write_text("a file", encoding="utf-8")
+        # A chain of links that is too long for the system and for Python.
+        chain = self.f.root / "chain"
+        chain.mkdir()
+        for number in range(1100):
+            (chain / f"{number}").symlink_to(f"{number + 1}")
         for inner in (self.inner(outer / "folder/inner"),
                       self.inner(self.f.root / "elsewhere/inner")):
             shutil.rmtree(inner.parent)
             for target in (self.f.root / "a-file",
                            self.f.root / "a-file/../missing",
-                           Path(inner.parent.name)):
+                           Path(inner.parent.name), chain / "0"):
                 with self.subTest(inner=inner, target=target):
                     inner.parent.symlink_to(target)
                     self.assert_holds(

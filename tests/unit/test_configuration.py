@@ -508,13 +508,24 @@ class LiesInsideTests(unittest.TestCase):
 
     def test_git_paths_are_read_byte_for_byte(self) -> None:
         # Read as text, both unusual bytes become other characters (#263).
-        with tempfile.TemporaryDirectory() as temporary:
+        # No variable or setting of the caller reaches Git here.
+        environment = {
+            **{key: value for key, value in os.environ.items()
+               if not key.startswith("GIT_")},
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+            "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.invalid",
+            "GIT_COMMITTER_NAME": "T",
+            "GIT_COMMITTER_EMAIL": "t@example.invalid",
+        }
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.dict(os.environ, environment, clear=True),
+        ):
             repo = Path(temporary, "repo")
             for arguments in (
                 ("init", "-q", str(repo)),
-                ("-C", str(repo), "-c", "user.name=T", "-c",
-                 "user.email=t@example.invalid", "commit", "-q",
-                 "--allow-empty", "-m", "base"),
+                ("-C", str(repo), "commit", "-q", "--allow-empty", "-m",
+                 "base"),
                 ("-C", str(repo), "worktree", "add", "-q", "--detach",
                  str(Path(temporary, "tree"))),
             ):

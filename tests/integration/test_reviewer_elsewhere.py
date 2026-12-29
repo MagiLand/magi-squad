@@ -326,16 +326,27 @@ class OtherSessionTests(CheckoutTestCase):
                          [self.reviewer["name"]])
 
     def test_a_second_listing_that_fails_keeps_everything(self) -> None:
-        for command, expected in ((self.close, 3), (self.launch, 1)):
-            with self.subTest(expected=expected):
-                self.f.herdr_settings(session_lists_left=1)
-                self.assertIn(
-                    f"{self.checkout} may be in use in another Herdr session,"
-                    " because the sessions cannot be listed: ",
-                    command(expected=expected)["error"])
-                self.assertEqual(self.f.herdr_model()["settings"][
-                    "session_lists_left"], 0)
-                self.assert_unchanged()
+        def nothing_there(here: dict, _: dict) -> None:
+            here.update(workspaces=[], tabs=[], panes=[], agents=[])
+
+        # Nothing else would keep the checkout.
+        self.edit(nothing_there)
+        for not_utf8, reason in (
+            (False, "herdr session list failed (unsupported)"),
+            (True, "the output of herdr session list --json is not valid"
+                   " UTF-8"),
+        ):
+            for command, expected in ((self.close, 3), (self.launch, 1)):
+                with self.subTest(reason=reason, expected=expected):
+                    self.f.herdr_settings(session_lists_left=1,
+                                          session_list_not_utf8=not_utf8)
+                    self.assertIn(
+                        f"{self.checkout} may be in use in another Herdr"
+                        " session, because the sessions cannot be listed: "
+                        + reason, command(expected=expected)["error"])
+                    self.assertEqual(self.f.herdr_model()["settings"][
+                        "session_lists_left"], 0)
+                    self.assert_unchanged()
 
 
 class ReuseTests(CheckoutTestCase):
@@ -353,6 +364,10 @@ class ReuseTests(CheckoutTestCase):
         self.f.herdr_settings(workspace_get_failure=True)
         self.assertIn("fixture workspace get failed; resources retained",
                       self.close(expected=3)["error"])
+        # A damaged ID would look like a workspace that is gone.
+        self.f.herdr_settings(snapshot_not_utf8=True)
+        self.assertIn("the output of herdr api snapshot is not valid UTF-8;"
+                      " resources retained", self.close(expected=3)["error"])
 
     def test_an_adoption_refuses_with_the_message_as_before(self) -> None:
         self.launch()

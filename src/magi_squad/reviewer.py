@@ -793,7 +793,7 @@ def refuse_use_elsewhere(
     """
     own = client.session()
     try:
-        sessions = client.sessions()
+        sessions = client.sessions(strict=True)
     except HerdrError as error:
         raise RetainedError(
             f"{worktree.path} may be in use in another Herdr session, because"
@@ -887,7 +887,7 @@ def close_reviewer(worktree: ReviewWorktree, client: HerdrClient) -> dict:
             # then failed before recording it (#175). Only a fresh inventory
             # without that workspace lets the checkout go, and only while
             # nothing else uses it, in any running session (#263).
-            snapshot = client.snapshot()
+            snapshot = client.snapshot(client.session())
             found = resource_objects(snapshot, "workspaces")
             present = valid_workspace_ids(snapshot)
             if present is None or resource["workspace_id"] in present:

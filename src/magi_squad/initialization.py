@@ -571,12 +571,19 @@ def worktree_records(root: Path) -> list[dict[str, bytes]]:
     return [record for record in records if "worktree" in record]
 
 
+def resolved(path: Path) -> Path:
+    """``path`` without its links, or as it is when they lead nowhere: a
+    link to itself or a long chain of links can raise RuntimeError."""
+    try:
+        return path.resolve()
+    except (OSError, RuntimeError):
+        return path
+
+
 def list_worktrees(root: Path) -> tuple[Worktree, ...]:
-    # ``realpath`` keeps a link to itself as it is, where ``Path.resolve``
-    # raises RuntimeError before Python 3.13.
     return tuple(
         Worktree(
-            Path(os.path.realpath(os.fsdecode(record["worktree"]))),
+            resolved(Path(os.fsdecode(record["worktree"]))),
             record.get("HEAD", b"").decode("utf-8", "replace"),
             record["branch"].decode("utf-8", "replace")
             if "branch" in record else None,
@@ -628,7 +635,7 @@ def lies_inside(worktree: Path, directory: Path) -> bool:
     try:
         return (
             contains(directory, worktree)
-            or contains(directory, Path(os.path.realpath(worktree)))
+            or contains(directory, resolved(worktree))
         ) and not os.path.samefile(worktree, directory)
     except OSError:
         return True
