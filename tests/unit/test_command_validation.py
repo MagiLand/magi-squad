@@ -310,15 +310,42 @@ class ReviewCompositionTests(unittest.TestCase):
 
     def test_generated_findings_list_is_validated(self) -> None:
         base = {"Summary": SUMMARY, "Verified dispositions": "none"}
-        # The finding grammar excludes only CR and LF; splitlines() also
-        # breaks the Findings list on these, so the whole body is checked.
+        # load_threads refuses such a title (#264). The whole body is still
+        # checked, so a list that a title splits is not published either.
+        [entry] = load_threads([finding()])
         for separator in "\v\f\x1c\x1d\x1e\x85\u2028\u2029":
-            inputs = load_threads([finding(title=f"Pasted{separator}title")])
+            inputs = [replace(entry, title=f"Pasted{separator}title")]
             with (
                 self.subTest(separator=separator),
                 self.assertRaisesRegex(MagiSquadError, "## Findings entry"),
             ):
                 compose_review(base, inputs, ["REV-1"])
+
+    def test_a_finding_title_is_trimmed_and_one_line(self) -> None:
+        # #264: the Findings list reads back as lines without the
+        # whitespace around them, so a title is taken in that form.
+        for title in ("One ", "One\t", "One\u00a0", "One\n", " One",
+                      "\u3000One\u2028"):
+            with self.subTest(title=title):
+                [entry] = load_threads([finding(title=title)])
+                self.assertEqual(entry.title, "One")
+                self.assertTrue(entry.root("REV-1").startswith(
+                    "[REV-1][blocking][tests] One\n\n"))
+        # Every character at which str.splitlines() ends a line.
+        for end in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029":
+            with self.subTest(end=end):
+                with self.assertRaises(MagiSquadError) as caught:
+                    load_threads([finding(title=f"a{end}b")])
+                self.assertEqual(str(caught.exception),
+                                 "thread.title must be one line")
+        for title, message in (
+            (" \t\u00a0\n", "thread.title must not be empty"),
+            ("", "thread.title must be a non-empty string"),
+        ):
+            with self.subTest(title=title):
+                with self.assertRaises(MagiSquadError) as caught:
+                    load_threads([finding(title=title)])
+                self.assertEqual(str(caught.exception), message)
 
 
 class ReplyOptionTests(unittest.TestCase):

@@ -1163,7 +1163,7 @@ class ForgeCommandTests(unittest.TestCase):
             "changes_requested", [finding(title="Pasted\u2028title")],
             expected=1,
         )
-        self.assertIn("## Findings entry", refused["error"])
+        self.assertIn("thread.title must be one line", refused["error"])
         self.assertEqual(f.read_model(), before)
 
     def test_read_default_identity_in_registered_review_worktree(self) -> None:
