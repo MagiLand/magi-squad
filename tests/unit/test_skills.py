@@ -7086,7 +7086,7 @@ class CheckoutInUseTests(unittest.TestCase):
                 "directory that is the checkout or lies below it, or that "
                 "cannot be placed,",
                 "and also when the sessions cannot be listed this second "
-                "time.",
+                "time, or that listing is not valid UTF-8.",
                 "Every one of these sessions is asked, also after one of "
                 "them has given a reason. The message names each session "
                 "that gave a reason,",
