@@ -1590,7 +1590,8 @@ class ForgeGetBoundaryTests(unittest.TestCase):
             "contents/%2e%2e%2e", "pulls?state=all&per_page=100",
             "issues?labels=secrets,hooks", "?", "pulls/1?q=..%2F..",
             "branches/token-store/protection", "contents/tokens",
-            "git/refs/heads/x..y",
+            "git/refs/heads/x..y", "hooks ?page=1", "contents/a b.md",
+            "labels%20",
         ):
             with self.subTest(path=path):
                 self.assertEqual(repository_path(path), path)
@@ -1617,6 +1618,17 @@ class ForgeGetBoundaryTests(unittest.TestCase):
             ("keys", "deploy keys"),
             ("actions/runners/registration-Token", "runner tokens"),
             ("%68ooks", "webhooks"),
+            # #264: after the rules above it, before those on segments.
+            ("hooks ", "begins or ends with whitespace"),
+            (" pulls/7", "begins or ends with whitespace"),
+            ("pulls?state=all\u00a0", "begins or ends with whitespace"),
+            (" /repos/o/r", "begins or ends with whitespace"),
+            ("a%2fb ", "begins or ends with whitespace"),
+            (" https://x/y", "not a URL"),
+            ("a\\b ", "backslash"),
+            ("a#b ", "fragment"),
+            ("hooks\n", "control character"),
+            ("hooks\x85", "control character"),
         ):
             with self.subTest(path=path):
                 with self.assertRaisesRegex(MagiSquadError, message):

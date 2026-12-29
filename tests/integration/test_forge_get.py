@@ -152,6 +152,40 @@ class ForgeGetContract:
                 self.assertEqual(result.stdout, b"")
         self.assertEqual(self.calls(), start)
 
+    def test_whitespace_around_a_path_is_refused(self) -> None:
+        # #264: urllib drops the whitespace at the end of a URL, after the
+        # check, so "hooks " would read the excluded "hooks".
+        self.serve(**{path: {"text": "{}"} for path in (
+            "actions/secrets", "actions/variables", "hooks", "keys",
+            "actions/runners/registration-token", "pulls?state=all")})
+        target = self.scratch / "answer"
+        start = self.calls()
+        whitespace = (b"error: forge get refuses a path that begins or ends"
+                      b" with whitespace\n")
+        for path, message in (
+            ("actions/secrets ", whitespace),
+            ("actions/variables ", whitespace),
+            ("hooks ", whitespace),
+            ("keys ", whitespace),
+            ("actions/runners/registration-token ", whitespace),
+            ("pulls/7 ", whitespace),
+            (" pulls/7", whitespace),
+            ("pulls?state=all ", whitespace),
+            ("hooks\u00a0", whitespace),
+            ("hooks\u2028", whitespace),
+            ("hooks\u3000", whitespace),
+            ("pulls/7\n",
+             b"error: forge get refuses a path with a control character\n"),
+        ):
+            for options in ((), ("--output", str(target))):
+                with self.subTest(path=path, options=options):
+                    result = self.get(path, *options)
+                    self.assertEqual(
+                        (result.returncode, result.stdout, result.stderr),
+                        (1, b"", message))
+        self.assertEqual(self.calls(), start)
+        self.assertEqual(list(self.scratch.iterdir()), [])
+
     def test_output_outside_scratch_root_is_refused_before_a_request(
         self,
     ) -> None:
