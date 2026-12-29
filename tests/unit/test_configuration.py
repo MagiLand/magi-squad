@@ -16,6 +16,7 @@ from magi_squad.initialization import (
     atomic_config,
     decode_json,
     initialize_repository,
+    lies_inside,
     remote_coordinates,
     validate_roots,
 )
@@ -481,3 +482,21 @@ class LegacyIdentityKeyTests(unittest.TestCase):
             "^Implementer and Reviewer accounts must differ$",
         ):
             Configuration.from_dict(data)
+
+
+class LiesInsideTests(unittest.TestCase):
+    def test_a_folder_that_cannot_be_compared_counts_as_inside(self) -> None:
+        # A folder can change between the question whether it exists and the
+        # comparison (#263).
+        with tempfile.TemporaryDirectory() as temporary:
+            outer, beside = Path(temporary, "outer"), Path(temporary, "beside")
+            outer.mkdir()
+            beside.mkdir()
+            self.assertFalse(lies_inside(beside, outer))
+            for error in (PermissionError, FileNotFoundError):
+                with (
+                    self.subTest(error=error),
+                    patch("magi_squad.initialization.contains",
+                          side_effect=error),
+                ):
+                    self.assertTrue(lies_inside(beside, outer))
