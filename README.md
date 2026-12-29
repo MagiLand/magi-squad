@@ -148,13 +148,28 @@ and fails for one that has another kind. When it finds none of these, one row
 warns that no Implementer runs, or fails when a Herdr session could not be read.
 
 There is one exception to the rule that these commands use one session. Before
-Magi Squad removes a Reviewer's checkout, or starts a Reviewer in it again, it
-looks for that Reviewer's workspace in the session of the Implementers. When the
-workspace is not there, it also reads the other running sessions, and changes
-nothing in them. While one of them may still use the checkout, or cannot be
-read, the checkout stays, and the message names that session. Wait for the
-Reviewer's result, close its workspace there, or stop that session; then run the
-command again.
+`reviewer close`, `reviewer launch`, `pr merge`, or `pr cleanup` removes a
+Reviewer's checkout, and before a launch starts a Reviewer in it again, the
+command looks in the session of the Implementers for the workspace that the
+checkout's ownership record names. When the workspace is not there, it also
+reads the other running sessions, and changes nothing in them. While one of them
+may still use the checkout, or cannot be read, the checkout stays, and the
+message names that session. Wait for the Reviewer's result, close its workspace
+there, or stop that session; then run the command again. After `pr merge`, which
+has merged the PR by then, that command is `pr cleanup`. A launch for a new head
+needs no second run: it goes on and lists the Reviewer that it left, and a later
+launch and the merge try again to close that Reviewer. When the record names no
+workspace, the check of the other sessions is left out.
+
+The check protects only a Reviewer in another session. In the session of the
+Implementers, `reviewer close`, `pr merge`, `pr cleanup`, and a launch for a new
+head close a Reviewer also while it works, and delete its checkout.
+`review-worktree remove` has no such check: it asks no Herdr session, so it
+deletes the checkout also while a Reviewer works in it, in any session. Files in
+a deleted checkout that are not committed cannot be recovered. For the checkout
+of a Reviewer, use `reviewer close`, once its result is there, it has stopped
+without one, or you no longer want the review. Use `review-worktree remove` only
+for a checkout that nobody uses any more.
 
 Then initialize, substituting the two account names:
 
@@ -686,7 +701,7 @@ shipped command path.
 | `pr local-ci` | Run the repository's own check script (`local_ci`) on a clean checkout of a PR's exact head, once a check has waited long enough for a runner, and post the result as a comment; `--check` only says whether a run is possible and why not; Implementer only. |
 | `forge get` | Read one path below the configured repository's API root as forge evidence, as the named role, printing JSON or text with control characters made visible or writing the answer's bytes to a file inside `scratch_root`. |
 | `pr merge`, `pr cleanup` | Merge an approved revision and verify integration and owned cleanup; finish a merge that `pr merge` started but could not complete, or one the forge made without `pr merge`. |
-| `review-worktree create`, `review-worktree remove` | Manage the detached checkout for one exact revision. |
+| `review-worktree create`, `review-worktree remove` | Manage the detached checkout for one exact revision. `review-worktree remove` asks no Herdr session and deletes the checkout also while a Reviewer works in it. |
 | `reviewer launch`, `reviewer adopt`, `reviewer close` | Start a fresh Reviewer, adopt after a human startup answer, or close owned resources. The launch closes the Reviewers that the PR still has for its other heads, and lists those that it closed and those that it left. |
 | `review post` | Publish or resume the formal review and findings. |
 | `thread open`, `thread reply`, `thread resolve` | Recover an anchor, post a disposition or verification, resolve a supported forge thread. |

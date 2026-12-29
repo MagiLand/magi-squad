@@ -7231,9 +7231,40 @@ class CheckoutInUseTests(unittest.TestCase):
             "checkout stays, and the message names that session.",
             "A worktree that holds another Git worktree of the repository "
             "stays too, also when the inner one is clean.",
+            # #271: which commands look for the Reviewer, what that check
+            # protects, and the command that does not look.
+            "Before `reviewer close`, `reviewer launch`, `pr merge`, or `pr "
+            "cleanup` removes a Reviewer's checkout, and before a launch "
+            "starts a Reviewer in it again, the command looks in the session "
+            "of the Implementers for the workspace that the checkout's "
+            "ownership record names.",
+            "After `pr merge`, which has merged the PR by then, that command "
+            "is `pr cleanup`. A launch for a new head needs no second run: it "
+            "goes on and lists the Reviewer that it left, and a later launch "
+            "and the merge try again to close that Reviewer.",
+            "When the record names no workspace, the check of the other "
+            "sessions is left out.",
+            "The check protects only a Reviewer in another session. In the "
+            "session of the Implementers, `reviewer close`, `pr merge`, `pr "
+            "cleanup`, and a launch for a new head close a Reviewer also "
+            "while it works, and delete its checkout.",
+            "`review-worktree remove` has no such check: it asks no Herdr "
+            "session, so it deletes the checkout also while a Reviewer works "
+            "in it, in any session. Files in a deleted checkout that are not "
+            "committed cannot be recovered.",
+            "For the checkout of a Reviewer, use `reviewer close`, once its "
+            "result is there, it has stopped without one, or you no longer "
+            "want the review. Use `review-worktree remove` only for a "
+            "checkout that nobody uses any more.",
+            "| `review-worktree create`, `review-worktree remove` | Manage "
+            "the detached checkout for one exact revision. `review-worktree "
+            "remove` asks no Herdr session and deletes the checkout also "
+            "while a Reviewer works in it. |",
         ):
             with self.subTest(part=part[:40]):
                 self.assertIn(part, text)
+        self.assertNotIn(
+            "Before Magi Squad removes a Reviewer's checkout", text)
 
 
 class UnusualSpellingTests(unittest.TestCase):
