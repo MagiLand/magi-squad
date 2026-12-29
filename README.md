@@ -132,10 +132,14 @@ agent's sandbox hides the process list, the Implementer asks you for its name.
 
 Herdr can run several named sessions. Magi Squad finds the one running
 session in which at least one Implementer runs: an agent with such a name and
-the configured kind that works inside this repository. It sends every Herdr call
-there, whatever session the calling process inherited. Commands that need Herdr
-refuse when no session or more than one matches, so keep all Implementers of a
-repository in one session; the launch refuses when one runs in another session.
+the configured kind that works inside this repository. The commands that start,
+close, or notify an agent of a review send every Herdr call there, whatever
+session the calling process inherited, and refuse when no session or more than
+one matches. So keep all Implementers of a repository in one session. The launch
+starts its agent in the session of its own pane, and refuses when an Implementer
+runs in another one. `implementer name`, and `issue start` and `issue reassign`
+without `--to`, read every running session to find the Implementer that calls
+them.
 `doctor` names the session it found, and its “Herdr Implementer session” row
 warns when no Implementer runs. It has one “Implementer identity” row for each
 Implementer that runs, and one warning when none does.
@@ -166,8 +170,8 @@ for account, branch, merge method, and directory settings.
 
 `doctor` checks both forge identities, Reviewer permission, the remote base
 branch, Herdr contracts and integrations, installed skills, writable roots,
-disposable worktree creation/removal, and orphaned resources. An absent
-Implementer is a warning. `--live-reviewer` additionally starts a disposable
+disposable worktree creation/removal, and orphaned resources. It is a
+warning when no Implementer runs. `--live-reviewer` additionally starts a disposable
 Reviewer, checks readiness and trust behavior, and closes it; it sends no
 review request. If startup needs a human answer, follow the reported pane and
 resource information. Never have an agent answer a trust or permission dialog.
@@ -386,6 +390,8 @@ whether you keep the merge, because nothing records that.
    and opens a PR with the copied issue (or approved drafted Task) and report.
    Unless you said “don't merge”, kept the merge, or a hold applies, it records
    your start instruction as a standing instruction to merge when approved.
+   After a takeover it records none until you have answered whether you keep the
+   merge.
    By default it waits before each review request for the head's checks with
    `pr checks --wait` and fixes a failed check first, or reruns it with
    `pr rerun` when the evidence shows that the change did not cause the

@@ -469,9 +469,10 @@ def lasting_link(destination: str) -> str:
 
 # #254: the rows of the specification's section 2.1 that end with its link.
 LAUNCH_ROWS = (
-    "§3.3", "§3.4", "§3.5", "§4.1", "§4.2", "§5.1", "§5.2", "§7.2", "§7.9",
-    "§8.2", "§8.3", "§8.5", "§8.7", "§8.10", "§9", "§10.1", "§10.2", "§10.3",
-    "§10.4", "§12.1", "§12.2", "§13.2", "§14", "§16.1", "§16.2", "§20",
+    "§3.3", "§3.4", "§3.5", "§4.1", "§4.2", "§5.1", "§5.2", "§7.2", "§7.6",
+    "§7.9", "§8.2", "§8.3", "§8.5", "§8.7", "§8.10", "§9", "§10.1", "§10.2",
+    "§10.3", "§10.4", "§12.1", "§12.2", "§13.2", "§14", "§16.1", "§16.2",
+    "§20",
 )
 
 
@@ -2841,7 +2842,8 @@ class FindingDecisionStopSkillTests(unittest.TestCase):
     def test_the_other_rows_of_the_provenance_map_record_it(self) -> None:
         spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
         for destination, tail in (
-                ("§7.6", "[#147], [#197], [#214], [#241], [#257] |"),
+                ("§7.6", "[#147], [#197], [#214], [#241], [#257],"
+                 " [#254] |"),
                 ("§7.7", "[#147], [#197], [#214], [#234], [#241] |"),
                 ("§7.9", "[#180], [#197], [#214], [#225], [#235], [#236],"
                  " [#128], [#241], [#254] |"),
@@ -5723,6 +5725,12 @@ class LaunchSkillTests(unittest.TestCase):
                 "takeovers of one issue at the same moment, one succeeds "
                 "(#254).",
             )),
+            ("### 7.6 ", "### 7.7 ", (
+                "or, after a takeover of an issue without a pull request, "
+                "the Developer has not answered yet whether they keep the "
+                "merge; the answer is then quoted in place of the start "
+                "instruction (§12.2 rule 1, #254).",
+            )),
             ("### 7.9 ", "### 7.10 ", (
                 "It is the name in the record, the bare prefix for a record "
                 "of version 1, and `null` when there is no owner or the "
@@ -5845,22 +5853,22 @@ class LaunchSkillTests(unittest.TestCase):
                 "#254),",
             )),
             ("### 10.2 ", "### 10.3 ", (
-                "| Implementer | `implementer launch [--kind <kind>] "
-                "[--json] [-- <agent arguments>...]` | none | starts an "
-                "Implementer under the first free name of the pool in the "
-                "pane where the command is typed, once the command has ended "
-                "(§8.2, #254). What follows `--` reaches the agent "
-                "unchanged. Prints that the agent starts in this pane, and "
-                "each other session that could not be read; `--json` prints "
-                "`session`, `pane`, `kind`, and `unread_sessions`. Only the "
-                "Developer runs it. The exit code covers the checks only: a "
-                "start that fails prints one line in the pane | a check of "
-                "§8.2 fails (exit 1, nothing is started): a linked worktree; "
-                "`--kind` is not `implementer.kind`; the command cannot show "
-                "that it runs in the pane that the inherited variables name; "
-                "an Implementer of this repository runs or is starting in "
-                "another session; the agents of the pane's session cannot be "
-                "listed, or no name is free |",
+                "| Implementer | `implementer launch [--kind <kind>] [-- "
+                "<agent arguments>...]` | none | starts an Implementer under "
+                "the first free name of the pool in the pane where the "
+                "command is typed, once the command has ended (§8.2, #254). "
+                "What follows `--` reaches the agent unchanged. Prints that "
+                "the agent starts in this pane, and each other session that "
+                "could not be read; `--json` prints `session`, `pane`, "
+                "`kind`, and `unread_sessions`. Only the Developer runs it. "
+                "The exit code covers the checks only: a start that fails "
+                "prints one line in the pane | a check of §8.2 fails (exit "
+                "1, nothing is started): a linked worktree; `--kind` is not "
+                "`implementer.kind`; the command cannot show that it runs in "
+                "the pane that the inherited variables name; an Implementer "
+                "of this repository runs or is starting in another session; "
+                "the agents of the pane's session cannot be listed, or no "
+                "name is free |",
                 "| Implementer | `implementer name` | none | finds the "
                 "Implementer in whose pane the command runs (§8.2, #254). "
                 "Prints its name, and then a line for each unfinished issue "
@@ -5895,6 +5903,9 @@ class LaunchSkillTests(unittest.TestCase):
                 "checked the owner (exit 4).",
             )),
             ("### 10.3 ", "### 10.4 ", (
+                "The Herdr rows run against the resolved session, except the "
+                "rows `Implementer identity`, which come from the listings "
+                "of all running sessions (§8.2, #254).",
                 "The live Implementer check, the row `Implementer identity`, "
                 "passes once for each Implementer that runs (§8.2), and "
                 "names it and its session, in the order bare prefix, then "
@@ -5905,8 +5916,8 @@ class LaunchSkillTests(unittest.TestCase):
                 "running session could not be read, and otherwise one "
                 "warning that no Implementer runs. An Implementer that does "
                 "not run gets no row. When the discovery of either role "
-                "fails, no agent is read, and one warning says that the "
-                "Implementers were not checked. What the search returned "
+                "fails, no Implementer gets a row, and one warning says that "
+                "the Implementers were not checked. What the search returned "
                 "decides, and never the words of an error (REV-14 of #252).",
             )),
             ("### 10.4 ", "## 11. ", (
@@ -6057,15 +6068,22 @@ class LaunchSkillTests(unittest.TestCase):
                 "Herdr can run several named sessions. Magi Squad finds the "
                 "one running session in which at least one Implementer runs: "
                 "an agent with such a name and the configured kind that "
-                "works inside this repository. It sends every Herdr call "
-                "there, whatever session the calling process inherited. "
-                "Commands that need Herdr refuse when no session or more "
-                "than one matches, so keep all Implementers of a repository "
-                "in one session; the launch refuses when one runs in another "
-                "session. `doctor` names the session it found, and its "
-                "“Herdr Implementer session” row warns when no Implementer "
-                "runs. It has one “Implementer identity” row for each "
-                "Implementer that runs, and one warning when none does.",
+                "works inside this repository. The commands that start, "
+                "close, or notify an agent of a review send every Herdr call "
+                "there, whatever session the calling process inherited, and "
+                "refuse when no session or more than one matches. So keep "
+                "all Implementers of a repository in one session. The launch "
+                "starts its agent in the session of its own pane, and "
+                "refuses when an Implementer runs in another one. "
+                "`implementer name`, and `issue start` and `issue reassign` "
+                "without `--to`, read every running session to find the "
+                "Implementer that calls them. `doctor` names the session it "
+                "found, and its “Herdr Implementer session” row warns when "
+                "no Implementer runs. It has one “Implementer identity” row "
+                "for each Implementer that runs, and one warning when none "
+                "does.",
+                "After a takeover it records none until you have answered "
+                "whether you keep the merge.",
                 "- An Implementer that runs under the configured name goes "
                 "on, and so do its open pull requests. A new one gets a name "
                 "such as `implementer-alfa`. - After that Implementer has "
