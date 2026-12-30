@@ -202,13 +202,16 @@ class MergeChecksContract:
 
     def test_holds_and_a_moved_base_stand_beside_the_checks(self) -> None:
         f = self.f
-        f.review("approved", sections={"merge-hold": "Item 3: rules."})
+        text = "Item 3: rules.\nItem 5: a\u2028format\u2029change."
+        f.review("approved", sections={"merge-hold": text})
+        self.assertEqual(f.status()["merge_hold"]["text"], text)
         self.seed(("unit", "failed"))
         hold = {"kind": "merge_hold", "flag": None}
         failed = self.check("unit", "failed")
         self.same_answer(hold, failed)
         # The release makes the option work; without it, the other message.
-        self.assertIn("--accept-merge-hold requires a hold-release",
+        self.assertIn("Item 3: rules. Item 5: a format change.; "
+                      "--accept-merge-hold requires a hold-release",
                       self.refused("--accept-merge-hold"))
         f.decision(kind="hold-release")
         hold["flag"] = "--accept-merge-hold"

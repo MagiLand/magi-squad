@@ -18,7 +18,8 @@ from typing import Callable, Iterator, Literal, TypedDict
 
 from .commands import ci_record, is_ancestor, state_for
 from .conventions import (
-    SHA, approved_review_head, closes_issue, merge_blockers, review_blockers,
+    SHA, approved_review_head, closes_issue, hold_in_one_line, merge_blockers,
+    review_blockers,
 )
 from .forge import ForgeError, Forge, MergeRefused, PullRequest
 from .herdr import HerdrClient, HerdrError
@@ -721,9 +722,8 @@ def check_merge_gate(
     for entry in refused:
         message, flag = entry["message"], entry["flag"]
         if entry["kind"] == "merge_hold" and accept_merge_hold:
-            hold = state["merge_hold"]
             message = (
-                f'merge hold in review {hold["review_id"]}: {hold["text"]}; '
+                f'{hold_in_one_line(state["merge_hold"])}; '
                 "--accept-merge-hold requires a hold-release decision newer"
                 " than that review: record the Developer's release with"
                 " decision post --finding none --kind hold-release"

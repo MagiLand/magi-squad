@@ -1724,6 +1724,12 @@ def merge_blockers(
     return [*review_blockers(state), *ci_blockers(state, ci, pr_checks)]
 
 
+def hold_in_one_line(hold: dict) -> str:
+    """The review and the text of a merge hold, for a one-line message."""
+    text = " ".join(hold["text"].splitlines())
+    return f'merge hold in review {hold["review_id"]}: {text}'
+
+
 def review_blockers(state: dict) -> list[dict]:
     """The entries that do not come from the checks."""
     def blocker(kind: str, message: str, flag: str | None = None) -> dict:
@@ -1743,8 +1749,7 @@ def review_blockers(state: dict) -> list[dict]:
     hold = state.get("merge_hold")
     if hold:
         found.append(blocker(
-            "merge_hold",
-            f'merge hold in review {hold["review_id"]}: {hold["text"]}; '
+            "merge_hold", f"{hold_in_one_line(hold)}; "
             "Developer review and explicit --accept-merge-hold required",
             "--accept-merge-hold" if hold["released"] else None,
         ))
