@@ -21,6 +21,7 @@ from . import reviewer
 from . import skills
 from .conventions import (
     DISPOSITIONS, GENERAL_KINDS, RECOMMENDATIONS, SHA, VERIFICATIONS,
+    start_text,
 )
 from .doctor import diagnose
 from .forge import make_forge, visible
@@ -128,13 +129,19 @@ def parser() -> argparse.ArgumentParser:
     common(issue["label"], role="implementer", number="issue", mutation=True)
     for name in ("add", "remove"):
         issue["label"].add_argument("--" + name, action="append", default=[])
-    # Neither writes to the forge, but both change what the Implementer owns.
+    # Both change what the Implementer owns, and neither writes to the forge,
+    # except for a start with --merge and --body (#249).
     for name in ("start", "reassign"):
         common(issue[name], role="implementer", number="issue", named=True)
     issue["start"].add_argument("--branch", required=True)
     issue["start"].add_argument("--to")
+    issue["start"].add_argument("--merge", choices=("approved", "developer"))
+    issue["start"].add_argument("--body")
     issue["start"].add_argument("--accept-unfinished", action="store_true")
     issue["reassign"].add_argument("--to")
+    inbox = groups.add_parser("inbox")
+    common(inbox, number=None)
+    inbox.add_argument("--implementer")
     # No --as: neither touches the forge (#254).
     implementer = command("implementer", ("launch", "name"))
     launch = implementer["launch"]
@@ -315,7 +322,11 @@ def execute(
     key = (args.group, getattr(args, "command", None))
     if key == ("thread", "resolve") and not forge.can_resolve_threads:
         raise MagiSquadError("thread resolve is not supported on this forge")
-    if getattr(args, "forge_mutation", False) and not forge.can_mutate:
+    # An assignment posts its START comment (#249).
+    if not forge.can_mutate and (
+        getattr(args, "forge_mutation", False)
+        or key == ("issue", "start") and args.merge is not None
+    ):
         raise MagiSquadError(forge.mutation_unavailable_message)
     if args.group == "review-worktree":
         worktree = reviewer.ReviewWorktree.for_pr(
@@ -369,12 +380,31 @@ def execute(
     if key == ("issue", "label"):
         return commands.label_issue(forge, args.issue, args.add, args.remove)
     if key == ("issue", "start"):
-        from .owners import start_issue
+        from .owners import Assignment, start_issue
 
         return start_issue(
             repository, forge, args.issue, args.branch, args.to,
             accept_unfinished=args.accept_unfinished,
+            assignment=None if args.merge is None else Assignment(
+                args.merge,
+                start_text(commands.note_prose(
+                    commands.read_file(args.body), "issue start", "START")),
+                shlex.join([
+                    "magi-squad", "issue", "start", "--as", "implementer",
+                    "--issue", str(args.issue), "--branch", args.branch,
+                    "--to", args.to, "--merge", args.merge,
+                    # Apart, a name with a leading dash reads as an option.
+                    *((f"--body={args.body}",) if args.body.startswith("-")
+                      else ("--body", args.body)),
+                    *(("--accept-unfinished",) if args.accept_unfinished
+                      else ()),
+                ]),
+            ),
         )
+    if args.group == "inbox":
+        from .inbox import inbox
+
+        return inbox(repository, forge, args.implementer)
     if key == ("issue", "reassign"):
         from .owners import reassign_issue
 
@@ -556,20 +586,62 @@ def implementer_lines(command: str, result: dict) -> list[str]:
             *(f"The Herdr session {one_line(name)} could not be read."
               for name in result["unread_sessions"]),
         ]
+
+    def where(entry: dict) -> str:
+        return (f'PR #{entry["pr"]}' if entry["pr"] else "no PR") + (
+            f', {one_line(entry["worktree"])}')
+
+    lines = [result["implementer"], *(
+        f'Issue #{entry["issue"]} is unfinished and yours: {where(entry)}'
+        for entry in result["own_unfinished"]
+    )]
     left = result["left_unfinished"]
     if left is None:
-        return [result["implementer"], (
+        return [*lines, (
             "Unfinished issues whose owner is gone are not known, because a"
             " Herdr session or an agent's working directory could not be"
             " read."
         )]
-    return [result["implementer"], *(
+    return [*lines, *(
         f'Issue #{entry["issue"]} is unfinished and its owner'
-        f' {one_line(entry["implementer"])} is gone: '
-        + (f'PR #{entry["pr"]}' if entry["pr"] else "no PR")
-        + f', {one_line(entry["worktree"])}'
+        f' {one_line(entry["implementer"])} is gone: {where(entry)}'
         for entry in left
     )]
+
+
+def inbox_lines(result: dict) -> list[str]:
+    """The plain output of ``inbox``: one line for each Implementer, and one
+    below it for each of its unfinished issues."""
+    lines = []
+    for entry in result["implementers"]:
+        name = one_line(entry["implementer"])
+        lines.append(f'{name}: {entry["state"] or "no agent seen"}'
+                     + (", free" if entry["free"] else ""))
+        for issue in entry["issues"]:
+            if issue["error"] is not None:
+                says = f'could not be read: {one_line(issue["error"])}'
+            elif issue["waits_for"] is None:
+                says = ("not known who acts next, because a Reviewer may be"
+                        " at work")
+            else:
+                says = f'waits for the {issue["waits_for"].capitalize()}'
+            if issue["next_action"] is not None:
+                says = f'{issue["next_action"]}, {says}'
+            if issue["check_pane"]:
+                says += f"; look at the pane of {name}"
+            lines.append(
+                f'  Issue #{issue["issue"]}, '
+                + (f'PR #{issue["pr"]}' if issue["pr"] else "no PR")
+                + f', {one_line(issue["worktree"])}: {says}')
+    if not lines:
+        lines.append("No Implementer was found, and no unfinished issue.")
+    return lines + [
+        (f'The Herdr session {one_line(unread["session"])} could not be read:'
+         if unread["session"] is not None
+         else "The Herdr sessions could not be listed:")
+        + f' {one_line(unread["reason"])}'
+        for unread in result["unread_sessions"]
+    ]
 
 
 def reply_option_error(args: argparse.Namespace) -> str | None:
@@ -665,6 +737,11 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         not args.add and not args.remove
     ):
         root.error("issue label requires --add or --remove")
+    if (args.group, getattr(args, "command", None)) == ("issue", "start") and (
+        (args.merge is None) != (args.body is None)
+        or args.merge is not None and args.to is None
+    ):
+        root.error("--merge and --body go together and require --to")
     try:
         result = execute(args)
         if args.json:
@@ -709,6 +786,9 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         elif args.group == "implementer":
             for line in implementer_lines(args.command, result):
                 print(line)
+        elif args.group == "inbox":
+            for line in inbox_lines(result):
+                print(line)
         elif args.group == "doctor":
             for d in result["diagnostics"]:
                 print(f'{d["severity"].upper()} {d["check"]}: {d["detail"]}')
@@ -720,6 +800,11 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                     print(
                         f'Comment {c["id"]} by {c["author"]} is an'
                         " Implementer agent note, not a Developer comment."
+                    )
+                if c["agent_start"]:
+                    print(
+                        f'Comment {c["id"]} by {c["author"]} is the START of'
+                        " an assigned issue, not a Developer comment."
                     )
             print(json.dumps(result, indent=2, default=json_default))
         elif (args.group, getattr(args, "command", None)) == (
@@ -799,11 +884,22 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         elif (args.group, getattr(args, "command", None)) == (
             "issue", "start",
         ):
-            print(f'Issue #{result["issue"]} started for'
-                  f' {result["implementer"]} in'
+            # Without a base, this run only finished an earlier start.
+            print(f'Issue #{result["issue"]} '
+                  + ("started for" if result["base"] is not None
+                     else "had started already for")
+                  + f' {result["implementer"]} in'
                   f' {one_line(result["worktree"])}.')
-            if not result["blockers_shown"]:
+            if result["blockers_shown"] is False:
                 print("The forge did not show which issues block it.")
+            if "assignment" in result:
+                given = result["assignment"]
+                print(f'START comment {given["comment"]} with'
+                      f' merge={given["merge"]} was '
+                      + ("posted" if given["posted"] else "there already")
+                      + (", /clear was sent," if given["cleared"]
+                         else ", /clear was not sent,")
+                      + " and the line that starts the issue was sent.")
             print(json.dumps(result, indent=2, default=json_default))
         elif (args.group, getattr(args, "command", None)) == (
             "issue", "label",

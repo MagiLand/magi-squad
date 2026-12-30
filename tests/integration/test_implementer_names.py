@@ -500,7 +500,8 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
             shells={"own": os.getpid(), "other": NO_PROCESS})
         self.f.herdr_session("twin")
         expected = {"implementer": ALFA, "session": "fixture",
-                    "pane": "own", "left_unfinished": []}
+                    "pane": "own", "own_unfinished": [],
+                    "left_unfinished": []}
         for session, pane in (
             (None, None), ("fixture", "own"), ("fixture", "other"),
             ("twin", "own"), ("absent", "absent"),
@@ -514,8 +515,11 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
         self.assertEqual(self.plain(), f"{ALFA}\n")
         # From a linked worktree too, unlike the launch.
         self.start(1, "--to", ALFA)
-        self.assertEqual(self.f.cli(
-            "implementer", "name", cwd=self.root / "issue-1"), expected)
+        worktree = self.root / "issue-1"
+        self.assertEqual(
+            self.f.cli("implementer", "name", cwd=worktree),
+            expected | {"own_unfinished": [
+                {"issue": 1, "pr": None, "worktree": str(worktree)}]})
 
     def test_the_nearest_shell_counts(self) -> None:
         """A session that was started in a pane of another one."""
@@ -623,6 +627,8 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
         self.called_by(ALFA)
         self.assertEqual(self.plain(), (
             f"{ALFA}\n"
+            f"Issue #2 is unfinished and yours: no PR,"
+            f" {self.root / 'issue-2'}\n"
             f"Issue #1 is unfinished and its owner {BRAVO} is gone: no PR,"
             f" {self.root / 'issue-1'}\n"
             f"Issue #3 is unfinished and its owner {PREFIX} is gone: PR #1,"
@@ -649,9 +655,14 @@ class OwnNameTests(CallerFixture, unittest.TestCase):
                 f.herdr_session("other", **settings)
                 self.assertEqual(self.name(), {
                     "implementer": ALFA, "session": "fixture", "pane": "own",
+                    "own_unfinished": [{
+                        "issue": 2, "pr": None,
+                        "worktree": str(self.root / "issue-2")}],
                     "left_unfinished": None})
         self.assertEqual(self.plain(), (
-            f"{ALFA}\nUnfinished issues whose owner is gone are not known,"
+            f"{ALFA}\nIssue #2 is unfinished and yours: no PR,"
+            f" {self.root / 'issue-2'}\n"
+            "Unfinished issues whose owner is gone are not known,"
             " because a Herdr session or an agent's working directory could"
             " not be read.\n"))
 
