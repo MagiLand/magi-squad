@@ -1215,34 +1215,39 @@ is open, section 7 says what a report of an approval says instead of “ready to
 merge”.
 
 Name in every report of an approval each entry that a `ci-exception` covers, and
-the local result when a `flag` rests on it. When another entry than the three
-kinds above is left, do not call the approved PR ready to merge, and give the
-same lists in the report:
+the local result when a `flag` rests on it. When any other entry is left, do not
+call the approved PR ready to merge, and give the same lists in the report:
 
-- While a check is pending or a workflow run has not completed (`ci_check` with
-  the `result` `pending`, or `ci_run`), send “approved at `<full-sha>`, checks
-  still pending” at once, and go on with point 1 below. Carry out a Developer
-  instruction to merge that arrives in between as for `merge`.
-- Otherwise name each entry that blocks, and go on with the points below.
+- When a pending check or a workflow run that has not completed is among the
+  entries left (`ci_check` with the `result` `pending`, or `ci_run`), send
+  “approved at `<full-sha>`, checks still pending” at once, name every other
+  entry left, and go on with point 1 below. Carry out a Developer instruction to
+  merge that arrives in between as for `merge`.
+- Otherwise name each entry left, and go on with the points below.
 
 Handle the entries of `merge_blockers` in this order, after such a report and
-before a merge:
+before a merge. Points 1 to 3 are only about an entry that nothing covers: its
+`flag` is `null`, or it is `--accept-local-ci` while the local pass does not
+count. For a covered entry, do not wait, fix, or rerun anything, and ask the
+Developer nothing. After each wait, each rerun, and each local run, read
+`status` again, act on its `next_action`, and look at every entry and its `flag`
+anew before you repeat a step or send a report:
 
-1. **Pending.** While a check is pending or a run has not completed, wait with
-   `magi-squad pr checks --pr <PR> --wait 300 --json`, giving the shell command
-   a timeout longer than the wait, and repeat it while `summary` is `pending`.
-   When the configuration has `local_ci`, apply “Using a local CI run” (section
-   3) during this wait. Then read `status` again and act on its `next_action`
-   and `merge_blockers`, also when `head_changed` is true or the returned `head`
-   is not the approved head. That command does not wait once a check has failed:
-   when the failure is allowed, or cannot be fixed or rerun, read `status` again
-   every few minutes until nothing is pending. A `required_check` whose `result`
-   is `null` while a run has not completed belongs here too, because its job may
-   still start.
-2. **Failed.** A failed check is a defect. Fix it and have the new head reviewed,
-   or rerun it when the rules of section 3 allow it, and then go on with point 1.
-   When neither is possible, for example because the fix is outside the Task,
-   report it to the Developer and wait.
+1. **Pending.** While such a check is pending or such a run has not completed,
+   wait with `magi-squad pr checks --pr <PR> --wait 300 --json`, giving the shell
+   command a timeout longer than the wait. When the configuration has
+   `local_ci`, apply “Using a local CI run” (section 3) during this wait. Read
+   `status` after each run of the command, also when `head_changed` is true or
+   the returned `head` is not the approved head, and wait again only while such
+   an entry is left. The command does not wait once a check has failed: when the
+   failure is allowed, or cannot be fixed or rerun, read `status` again every few
+   minutes instead, until no such entry is left. A `required_check` whose
+   `result` is `null` while a run has not completed belongs here too, because its
+   job may still start.
+2. **Failed.** A failed check that nothing covers is a defect. Fix it and have the
+   new head reviewed, or rerun it when the rules of section 3 allow it, and then
+   go on with point 1. When neither is possible, for example because the fix is
+   outside the Task, report it to the Developer and wait.
 3. **`required_check`, `ci_unavailable`, `ci_none`.** Report the entry, with its
    `message`, to the Developer with exactly one recommended option, and wait. To
    allow the merge anyway, the Developer says so, and you record a
@@ -1252,11 +1257,12 @@ before a merge:
    as below; after `not_approved` or `not_open`, act on `next_action`.
 
 When `next_action` is `merge`, or the Developer instructs the merge, proceed
-without another confirmation once the points above leave no entry that blocks.
-Run `pr merge` with the options that `merge_blockers` names as `flag`, and with
-`--accept-local-ci` only while the local pass counts under “Using a local CI run”
-in section 3. A `flag` never replaces the Developer's instruction to merge. After
-a refusal, read `status` again and handle its entries.
+without another confirmation once every entry has a `flag` that counts, apart
+from a moved base that the Developer accepted. Run `pr merge` with the options
+that `merge_blockers` names as `flag`, and with `--accept-local-ci` only while
+the local pass counts under “Using a local CI run” in section 3. A `flag` never
+replaces the Developer's instruction to merge. After a refusal, read `status`
+again and handle its entries.
 
 Run `magi-squad pr merge --as implementer --pr <PR>` from the primary
 checkout under the standing instruction or the Developer's later instruction.

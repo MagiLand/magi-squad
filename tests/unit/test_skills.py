@@ -591,11 +591,14 @@ class CiResultSkillTests(unittest.TestCase):
     ) -> None:
         finishing = section(self.implementer, "## 8. Approval", "## 9.")
         self.assertIn(
-            "proceed without another confirmation once the points above "
-            "leave no entry that blocks.", finishing)
+            "proceed without another confirmation once every entry has a "
+            "`flag` that counts, apart from a moved base that the Developer "
+            "accepted.", finishing)
         self.assertIn(
             "For `merge`, handle the entries of `merge_blockers` in `status "
-            "--json` in the order of §7.10, “CI before merging” (#272),",
+            "--json` in the order of §7.10, “CI before merging”, which waits "
+            "for, fixes, and asks about only entries that nothing covers "
+            "(#272),",
             self.spec_implementer)
         self.assertNotIn("The tool itself does not read or interpret CI",
                          self.implementer)
@@ -4040,19 +4043,20 @@ class EarlyStartSkillTests(unittest.TestCase):
             "`status --json` before you report the approval, also when no "
             "review was an early start.",
             "Name in every report of an approval each entry that a "
-            "`ci-exception` covers, and the local result when a `flag` "
-            "rests on it. When another entry than the three kinds above is "
-            "left, do not call the approved PR ready to merge, and give the "
-            "same lists in the report: - While a check is pending or a "
-            "workflow run has not completed (`ci_check` with the `result` "
+            "`ci-exception` covers, and the local result when a `flag` rests "
+            "on it. When any other entry is left, do not call the approved "
+            "PR ready to merge, and give the same lists in the report: - "
+            "When a pending check or a workflow run that has not completed "
+            "is among the entries left (`ci_check` with the `result` "
             "`pending`, or `ci_run`), send “approved at `<full-sha>`, checks "
-            "still pending” at once, and go on with point 1 below. Carry out "
-            "a Developer instruction to merge that arrives in between as for "
-            "`merge`. - Otherwise name each entry that blocks, and go on "
-            "with the points below.",
+            "still pending” at once, name every other entry left, and go on "
+            "with point 1 below. Carry out a Developer instruction to merge "
+            "that arrives in between as for `merge`. - Otherwise name each "
+            "entry left, and go on with the points below.",
             "When `next_action` is `merge`, or the Developer instructs the "
-            "merge, proceed without another confirmation once the points "
-            "above leave no entry that blocks.",
+            "merge, proceed without another confirmation once every entry "
+            "has a `flag` that counts, apart from a moved base that the "
+            "Developer accepted.",
         ), finishing)
         self.assertIn(
             "Before that report, after every approval, the Implementer reads "
@@ -4060,16 +4064,18 @@ class EarlyStartSkillTests(unittest.TestCase):
             "entry has a `flag`, is a `merge_hold`, or is `base_moved`, it "
             "reports “approved at `<full-sha>`, ready to merge”; a flag "
             "`--accept-local-ci` counts here only while the local pass "
-            "counts under rule 3 (#236). While something is pending, a check "
-            "or a workflow run, it reports “approved at `<full-sha>`, checks "
-            "still pending” at once, with the same lists, waits with `pr "
-            "checks --wait 300`, repeated while `summary` is `pending`, and "
-            "then reads `status` and acts on it under this rule, also when "
-            "`head_changed` is true or the returned `head` is not the "
-            "approved head, while a Developer instruction to merge that "
-            "arrives in between is carried out as for `merge`. Otherwise it "
-            "names each entry that blocks, does not call the PR ready to "
-            "merge, and handles the entries as for `merge`.",
+            "counts under rule 3 (#236). While a check or a workflow run "
+            "that nothing covers is pending, it reports “approved at "
+            "`<full-sha>`, checks still pending” at once, with the same "
+            "lists and every other entry that nothing covers, waits with `pr "
+            "checks --wait 300`, and after each run of it reads `status` and "
+            "acts on it under this rule, also when `head_changed` is true or "
+            "the returned `head` is not the approved head, waiting again "
+            "only while such an entry is left, while a Developer instruction "
+            "to merge that arrives in between is carried out as for `merge`. "
+            "Otherwise it names each entry that nothing covers, does not "
+            "call the PR ready to merge, and handles the entries as for "
+            "`merge`.",
             section(self.rules, "8. **Approval and merge",
                     "**Review before merge"))
 
@@ -4199,7 +4205,7 @@ class EarlyStartSkillTests(unittest.TestCase):
             "local result. While a check is pending or a workflow run has "
             "not completed, and no such flag covers it, the Implementer "
             "sends “approved at `<full-sha>`, checks still pending” at once, "
-            "with the same lists,",
+            "with the same lists and every other entry that nothing covers,",
             "That is the rule for every review that is not an early start. "
             "**An early start (#235)** is a review that may begin while the "
             "head's checks are still pending, in exactly two cases: "
@@ -4247,8 +4253,8 @@ class EarlyStartSkillTests(unittest.TestCase):
             "By default it waits before each review request for the head's "
             "checks",
             "it reports “approved, checks still pending” at once, and “ready "
-            "to merge” only after they pass or such a local pass stands in "
-            "for them.",
+            "to merge” only after they pass, such a local pass stands in for "
+            "them, or you allowed the merge without them.",
             "In an early start, by the `review_start` setting or your "
             "permission, the review may begin while checks are pending,",
         ), readme)
@@ -4453,10 +4459,9 @@ class LocalCISkillTests(unittest.TestCase):
         self.assert_each((
             "and with `--accept-local-ci` only while the local pass counts "
             "under rule 3 (#236).",
-            "when a local pass counts there, at the approval or later, it "
-            "reports “approved at "
-            "`<full-sha>`, ready to merge”, with the same lists, and names "
-            "the local result (#236).",
+            "the Implementer reports “approved at `<full-sha>`, ready to "
+            "merge” only when the condition above holds for every entry, "
+            "with the same lists, and names the local result (#236, #272).",
             "It says when a local result was used before the merge, for "
             "which checks, and on which operating system (#236), and names "
             "each entry that a `ci-exception` covered (#272).",

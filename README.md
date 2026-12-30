@@ -469,10 +469,10 @@ records that.
    routine work after merge. A hold or absence of an instruction makes it
    report approval and wait for you. While checks at that head are still
    pending, it reports “approved, checks still pending” at once, and “ready to
-   merge” only after they pass or such a local pass stands in for them. Only
-   your merge instruction after seeing a hold releases it. The report of an
-   approval and the final report list the small harms that a revert would not
-   undo, each as `low` or `medium`.
+   merge” only after they pass, such a local pass stands in for them, or you
+   allowed the merge without them. Only your merge instruction after seeing a
+   hold releases it. The report of an approval and the final report list the
+   small harms that a revert would not undo, each as `low` or `medium`.
 
 When a PR uses up its review budget, the Implementer by default extends it once
 by three reviews without asking you, unless you have set a budget on the PR
@@ -551,8 +551,9 @@ the Reviewer does not approve a head with a failed check. In an early start, by
 the `review_start` setting or your permission, the review may begin while
 checks are pending, and neither a pending check nor a failure that the change
 is shown not to have caused holds back the approval; the merge still waits
-until the checks pass. With `local_ci` set, an accepted local pass may stand in
-for checks that no runner has taken, before a review and before the merge.
+until the checks pass, unless you allow it without a check that you name. With
+`local_ci` set, an accepted local pass may stand in for checks that no runner
+has taken, before a review and before the merge.
 
 When a check failed for a reason outside the change, such as a job that no
 runner took, a runner that stopped, a time limit on a slow machine, or a failed

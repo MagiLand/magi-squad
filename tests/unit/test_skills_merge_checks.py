@@ -43,35 +43,44 @@ RULES = {
         "`<full-sha>`, ready to merge”,",
         "Name in every report of an approval each entry that a "
         "`ci-exception` covers, and the local result when a `flag` rests on "
-        "it. When another entry than the three kinds above is left, do not "
-        "call the approved PR ready to merge, and give the same lists in the "
-        "report:",
-        "- While a check is pending or a workflow run has not completed "
-        "(`ci_check` with the `result` `pending`, or `ci_run`), send "
-        "“approved at `<full-sha>`, checks still pending” at once, and go on "
-        "with point 1 below. Carry out a Developer instruction to merge that "
-        "arrives in between as for `merge`.",
-        "- Otherwise name each entry that blocks, and go on with the points "
-        "below. Handle the entries of `merge_blockers` in this order, after "
-        "such a report and before a merge:",
-        "1. **Pending.** While a check is pending or a run has not "
+        "it. When any other entry is left, do not call the approved PR ready "
+        "to merge, and give the same lists in the report:",
+        "- When a pending check or a workflow run that has not completed is "
+        "among the entries left (`ci_check` with the `result` `pending`, or "
+        "`ci_run`), send “approved at `<full-sha>`, checks still pending” at "
+        "once, name every other entry left, and go on with point 1 below. "
+        "Carry out a Developer instruction to merge that arrives in between "
+        "as for `merge`.",
+        "- Otherwise name each entry left, and go on with the points below. "
+        "Handle the entries of `merge_blockers` in this order, after such a "
+        "report and before a merge.",
+        # REV-5 of PR #280: a covered entry is no reason to wait, and one
+        # covered entry says nothing about another.
+        "Points 1 to 3 are only about an entry that nothing covers: its "
+        "`flag` is `null`, or it is `--accept-local-ci` while the local pass "
+        "does not count. For a covered entry, do not wait, fix, or rerun "
+        "anything, and ask the Developer nothing.",
+        "After each wait, each rerun, and each local run, read `status` "
+        "again, act on its `next_action`, and look at every entry and its "
+        "`flag` anew before you repeat a step or send a report:",
+        "1. **Pending.** While such a check is pending or such a run has not "
         "completed, wait with `magi-squad pr checks --pr <PR> --wait 300 "
-        "--json`, giving the shell command a timeout longer than the wait, "
-        "and repeat it while `summary` is `pending`. When the configuration "
-        "has `local_ci`, apply “Using a local CI run” (section 3) during "
-        "this wait. Then read `status` again and act on its `next_action` "
-        "and `merge_blockers`, also when `head_changed` is true or the "
-        "returned `head` is not the approved head.",
-        "That command does not wait once a check has failed: when the "
+        "--json`, giving the shell command a timeout longer than the wait. "
+        "When the configuration has `local_ci`, apply “Using a local CI run” "
+        "(section 3) during this wait. Read `status` after each run of the "
+        "command, also when `head_changed` is true or the returned `head` is "
+        "not the approved head, and wait again only while such an entry is "
+        "left.",
+        "The command does not wait once a check has failed: when the "
         "failure is allowed, or cannot be fixed or rerun, read `status` "
-        "again every few minutes until nothing is pending. A "
+        "again every few minutes instead, until no such entry is left. A "
         "`required_check` whose `result` is `null` while a run has not "
         "completed belongs here too, because its job may still start.",
-        "2. **Failed.** A failed check is a defect. Fix it and have the new "
-        "head reviewed, or rerun it when the rules of section 3 allow it, "
-        "and then go on with point 1. When neither is possible, for example "
-        "because the fix is outside the Task, report it to the Developer and "
-        "wait.",
+        "2. **Failed.** A failed check that nothing covers is a defect. Fix "
+        "it and have the new head reviewed, or rerun it when the rules of "
+        "section 3 allow it, and then go on with point 1. When neither is "
+        "possible, for example because the fix is outside the Task, report "
+        "it to the Developer and wait.",
         "3. **`required_check`, `ci_unavailable`, `ci_none`.** Report the "
         "entry, with its `message`, to the Developer with exactly one "
         "recommended option, and wait. To allow the merge anyway, the "
@@ -80,6 +89,8 @@ RULES = {
         "`unaddressed_findings`; a `merge_hold` needs the Developer's "
         "release, as above; `base_moved` is handled as below; after "
         "`not_approved` or `not_open`, act on `next_action`.",
+        "proceed without another confirmation once every entry has a `flag` "
+        "that counts, apart from a moved base that the Developer accepted.",
         "Run `pr merge` with the options that `merge_blockers` names as "
         "`flag`, and with `--accept-local-ci` only while the local pass "
         "counts under “Using a local CI run” in section 3.",
@@ -140,11 +151,17 @@ SPEC_RULES = {
     ),
     ("### 12.2 ", "8. **Approval and merge", "**Review before merge"): (
         "For `merge`, handle the entries of `merge_blockers` in `status "
-        "--json` in the order of §7.10, “CI before merging” (#272), and run "
-        "`pr merge` from the primary checkout without another confirmation, "
-        "with the options that the entries name as `flag`, and with "
-        "`--accept-local-ci` only while the local pass counts under rule 3 "
-        "(#236). After a refusal, read `status` again.",
+        "--json` in the order of §7.10, “CI before merging”, which waits "
+        "for, fixes, and asks about only entries that nothing covers (#272), "
+        "and run `pr merge` from the primary checkout without another "
+        "confirmation, with the options that the entries name as `flag`, and "
+        "with `--accept-local-ci` only while the local pass counts under "
+        "rule 3 (#236). After a refusal, read `status` again.",
+        "A local pass that counts there, at the approval or later, covers "
+        "only the entries that name `--accept-local-ci`: the Implementer "
+        "reports “approved at `<full-sha>`, ready to merge” only when the "
+        "condition above holds for every entry, with the same lists, and "
+        "names the local result (#236, #272).",
     ),
     ("### 12.3 ", "6. **Severity", "7. **Publish"): (
         "Neither standing decision line, nor a `task-approval`, "
