@@ -476,9 +476,10 @@ file in its place. Nothing brings the old content back, and
 issue worktree. Whenever you merge the base branch, here and in section 8, make
 the merge in a temporary worktree, which holds no local files, and fast-forward
 the issue worktree to the result. `<merge-dir>` is
-`<scratch_root>/issue-<N>/merge`, as an absolute path. When it is left from an
-attempt that was broken off, first remove it with `git worktree remove --force
-<merge-dir>`.
+`<scratch_root>/issue-<N>/merge`, as an absolute path. Use only a worktree there
+that these steps made. When one is left from an attempt that was broken off,
+first remove it as “Before you remove it” below says, with `git worktree remove
+--force <merge-dir>`.
 
 1. In the issue worktree, with your changes committed and the base branch
    fetched, run `git worktree add --detach <merge-dir> HEAD`.
@@ -490,7 +491,20 @@ attempt that was broken off, first remove it with `git worktree remove --force
    refuses this when a local file is in the way, also an ignored one. Then leave
    the files and `<merge-dir>` as they are, report the paths that Git names to
    the Developer, and wait. Once that is settled, repeat this step.
-4. After the fast-forward, run `git worktree remove <merge-dir>`.
+4. After the fast-forward, remove the worktree as “Before you remove it” says,
+   with `git worktree remove <merge-dir>`. When Git refuses, do not force it:
+   report that and wait.
+
+**Before you remove it.** Git deletes another checkout inside a worktree along
+with it, a locked one and its unsaved files included, and does not say so. So
+directly before each of the two removals, run both of these checks:
+
+- `find <merge-dir> -mindepth 2 -name .git` prints nothing and exits 0;
+- `git worktree list --porcelain` names no path below `<merge-dir>`, in any
+  spelling.
+
+When a check finds something or fails, or you cannot tell, remove nothing:
+report the paths to the Developer, and wait.
 
 ### Starting a review early
 
