@@ -1214,9 +1214,10 @@ small harm of section 1 with its level. While a question about a lasting effect
 is open, section 7 says what a report of an approval says instead of “ready to
 merge”.
 
-Name in that report each entry that a `ci-exception` covers, and the local result
-when a `flag` rests on it. In every other case do not call the approved PR ready
-to merge, and give the same lists in the report:
+Name in every report of an approval each entry that a `ci-exception` covers, and
+the local result when a `flag` rests on it. When another entry than the three
+kinds above is left, do not call the approved PR ready to merge, and give the
+same lists in the report:
 
 - While a check is pending or a workflow run has not completed (`ci_check` with
   the `result` `pending`, or `ci_run`), send “approved at `<full-sha>`, checks
@@ -1224,8 +1225,8 @@ to merge, and give the same lists in the report:
   instruction to merge that arrives in between as for `merge`.
 - Otherwise name each entry that blocks, and go on with the points below.
 
-Handle the entries of `merge_blockers` in this order, before a report and before
-a merge:
+Handle the entries of `merge_blockers` in this order, after such a report and
+before a merge:
 
 1. **Pending.** While a check is pending or a run has not completed, wait with
    `magi-squad pr checks --pr <PR> --wait 300 --json`, giving the shell command

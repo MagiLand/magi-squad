@@ -318,13 +318,14 @@ older one refuses the file:
 
 When a check has waited for a runner for `wait_minutes`, the Implementer runs
 the script with `pr local-ci` on a clean checkout of the exact head, without
-asking you each time, and the result goes into a comment on the pull request.
-A local pass covers only checks that have not finished: a check that fails on
-the forge before the merge still wins. The Implementer says before each review
-whether a local run is acceptable for the change, and the Reviewer checks
-that. It is ruled out when the change touches the script, a CI workflow file,
-or a file that `excluded_paths` matches, and when the result depends on the
-runner's environment. Keep three things in mind:
+asking you each time, and the result goes into a comment on the pull request. A
+local pass covers only checks that have not finished: a check that fails on the
+forge before the merge still wins. `pr merge` uses a local pass only with
+`--accept-local-ci`. The Implementer says before each review whether a local
+run is acceptable for the change, and the Reviewer checks that. It is ruled out
+when the change touches the script, a CI workflow file, or a file that
+`excluded_paths` matches, and when the result depends on the runner's
+environment. Keep three things in mind:
 
 - The script runs the pull request's code on your machine with your access.
   The CLI removes the variables `GH_TOKEN`, `GITHUB_TOKEN`,

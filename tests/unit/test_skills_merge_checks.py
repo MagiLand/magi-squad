@@ -28,7 +28,9 @@ RULES = {
         "Developer.",
         "Only the latest one for the current head counts, so a second one "
         "repeats the entries that the first one allowed.",
-        "Never add `pr_checks` to the configuration on your own judgement.",
+        "Never add `pr_checks` to the configuration on your own judgement. "
+        "Only the Developer decides that a repository runs no checks on pull "
+        "requests.",
     ),
     ("squad-implementer", "8. Approval, review before merge, and finishing"): (
         "When `next_action` is `approved`, read `merge_blockers` in `status "
@@ -39,19 +41,32 @@ RULES = {
         "that entry as one whose `flag` is `null`. When each entry has a "
         "`flag`, is a `merge_hold`, or is `base_moved`, send “approved at "
         "`<full-sha>`, ready to merge”,",
+        "Name in every report of an approval each entry that a "
+        "`ci-exception` covers, and the local result when a `flag` rests on "
+        "it. When another entry than the three kinds above is left, do not "
+        "call the approved PR ready to merge, and give the same lists in the "
+        "report:",
         "- While a check is pending or a workflow run has not completed "
         "(`ci_check` with the `result` `pending`, or `ci_run`), send "
-        "“approved at `<full-sha>`, checks still pending” at once,",
-        "- Otherwise name each entry that blocks,",
+        "“approved at `<full-sha>`, checks still pending” at once, and go on "
+        "with point 1 below. Carry out a Developer instruction to merge that "
+        "arrives in between as for `merge`.",
+        "- Otherwise name each entry that blocks, and go on with the points "
+        "below. Handle the entries of `merge_blockers` in this order, after "
+        "such a report and before a merge:",
         "1. **Pending.** While a check is pending or a run has not "
         "completed, wait with `magi-squad pr checks --pr <PR> --wait 300 "
-        "--json`,",
-        "apply “Using a local CI run” (section 3) during this wait.",
+        "--json`, giving the shell command a timeout longer than the wait, "
+        "and repeat it while `summary` is `pending`. When the configuration "
+        "has `local_ci`, apply “Using a local CI run” (section 3) during "
+        "this wait. Then read `status` again and act on its `next_action` "
+        "and `merge_blockers`, also when `head_changed` is true or the "
+        "returned `head` is not the approved head.",
         "That command does not wait once a check has failed: when the "
         "failure is allowed, or cannot be fixed or rerun, read `status` "
         "again every few minutes until nothing is pending. A "
         "`required_check` whose `result` is `null` while a run has not "
-        "completed belongs here too,",
+        "completed belongs here too, because its job may still start.",
         "2. **Failed.** A failed check is a defect. Fix it and have the new "
         "head reviewed, or rerun it when the rules of section 3 allow it, "
         "and then go on with point 1. When neither is possible, for example "
@@ -59,8 +74,12 @@ RULES = {
         "wait.",
         "3. **`required_check`, `ci_unavailable`, `ci_none`.** Report the "
         "entry, with its `message`, to the Developer with exactly one "
-        "recommended option, and wait.",
-        "4. **The other kinds.**",
+        "recommended option, and wait. To allow the merge anyway, the "
+        "Developer says so, and you record a `ci-exception` (section 7).",
+        "4. **The other kinds.** Reply on the threads of "
+        "`unaddressed_findings`; a `merge_hold` needs the Developer's "
+        "release, as above; `base_moved` is handled as below; after "
+        "`not_approved` or `not_open`, act on `next_action`.",
         "Run `pr merge` with the options that `merge_blockers` names as "
         "`flag`, and with `--accept-local-ci` only while the local pass "
         "counts under “Using a local CI run” in section 3.",
@@ -72,7 +91,8 @@ RULES = {
     ),
     ("squad-reviewer", "3. Read the PR first"): (
         "decisions whose `kind` is `task-approval`, `hold-release`, or "
-        "`ci-exception` are records; none of them is a design decision,",
+        "`ci-exception` are records; none of them is a design decision, "
+        "lifts a stop, or settles `needs_decision`.",
     ),
     ("squad-reviewer", "5. Two-axis review"): (
         "Name every pending and exempted check with `--required-check`, and "
@@ -86,7 +106,9 @@ RULES = {
         "each check that is pending or exempted, with the `name` that "
         "`ci.checks` gives. Give it also for each job that you rely on and "
         "that has no check yet, when you can tell the name that the forge "
-        "will show.",
+        "will show. `pr merge` refuses until each of these checks has "
+        "passed; a skipped or a missing one refuses too. When there is no "
+        "such check, leave the option out.",
         "The text of Evidence says what the option cannot: each job that "
         "you rely on and whose name you cannot tell, the `id` of each run "
         "still in `unfinished_runs`, what asks for each result (the "
@@ -95,8 +117,38 @@ RULES = {
         "every review gives `review post` the option `--local-ci` with its "
         "answer, on one line.",
         "With an accepted local run, the text of Evidence says of each "
-        "pending check that it must pass or be covered by a local pass,",
+        "pending check that it must pass or be covered by a local pass, and "
+        "the summary of an approving review says the same.",
         "[--required-check <name>]... [--local-ci <text>]",
+    ),
+}
+# The same rules in the sections of the specification on the two skills.
+SPEC_RULES = {
+    ("### 12.2 ", "7. **Needs-human", "8. **Approval"): (
+        "**`ci-exception` (#272)** needs the Developer's own words about "
+        "these entries at this commit; a standing merge instruction, a "
+        "general wish to merge, and a permission for an earlier head are "
+        "not such words. `--ci-exception` names a file with exactly the "
+        "entries that the Developer allowed, copied from `merge_blockers`, "
+        "and `--head` the full SHA; a second one for the same head repeats "
+        "what the first one allowed. The Implementer never adds `pr_checks` "
+        "to the configuration on its own judgement.",
+    ),
+    ("### 12.2 ", "3. **Request a review", "4. **Asynchronous handoff"): (
+        "The Implementer confirms them by giving `pr merge` the option "
+        "`--accept-local-ci` (§7.10, #272).",
+    ),
+    ("### 12.2 ", "8. **Approval and merge", "**Review before merge"): (
+        "For `merge`, handle the entries of `merge_blockers` in `status "
+        "--json` in the order of §7.10, “CI before merging” (#272), and run "
+        "`pr merge` from the primary checkout without another confirmation, "
+        "with the options that the entries name as `flag`, and with "
+        "`--accept-local-ci` only while the local pass counts under rule 3 "
+        "(#236). After a refusal, read `status` again.",
+    ),
+    ("### 12.3 ", "6. **Severity", "7. **Publish"): (
+        "Neither standing decision line, nor a `task-approval`, "
+        "`hold-release`, or `ci-exception` decision, is a design decision",
     ),
 }
 # What the CLI does no longer: it reads the checks at the merge.
@@ -117,6 +169,14 @@ class MergeChecksTextTests(unittest.TestCase):
                     self.assertEqual(text.count(rule), 1)
                     self.assertGreaterEqual(text.index(rule), place)
                     place = text.index(rule)
+
+    def test_the_specification_states_the_same_rules(self) -> None:
+        spec = flat((PROJECT_ROOT / "docs/magi-squad-spec.md").read_text())
+        for (part, start, end), rules in SPEC_RULES.items():
+            text = section(section(spec, part, "\0"), start, end)
+            for rule in rules:
+                with self.subTest(part=part, start=start):
+                    self.assertEqual(text.count(rule), 1)
 
     def test_the_merge_no_longer_rests_on_the_summary(self) -> None:
         text = flat(section(packaged_skill("squad-implementer").decode(),

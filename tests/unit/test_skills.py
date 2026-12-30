@@ -4039,9 +4039,10 @@ class EarlyStartSkillTests(unittest.TestCase):
             "When `next_action` is `approved`, read `merge_blockers` in "
             "`status --json` before you report the approval, also when no "
             "review was an early start.",
-            "Name in that report each entry that a `ci-exception` covers, "
-            "and the local result when a `flag` rests on it. In every other "
-            "case do not call the approved PR ready to merge, and give the "
+            "Name in every report of an approval each entry that a "
+            "`ci-exception` covers, and the local result when a `flag` "
+            "rests on it. When another entry than the three kinds above is "
+            "left, do not call the approved PR ready to merge, and give the "
             "same lists in the report: - While a check is pending or a "
             "workflow run has not completed (`ci_check` with the `result` "
             "`pending`, or `ci_run`), send “approved at `<full-sha>`, checks "
@@ -6444,7 +6445,8 @@ class LastingEffectSkillTests(unittest.TestCase):
              "When the Developer changes the Task (at a stop,"),
             ("## 8. Approval", "## 9. Manual",
              "When `next_action` is `approved`, read `merge_blockers`",
-             LASTING_SECTION_8, "Name in that report each entry that a"),
+             LASTING_SECTION_8,
+             "Name in every report of an approval each entry"),
             ("## 9. Manual", "## 10. Handoff",
              "At a stop with `reason=budget`, record the decision that",
              LASTING_SECTION_9,
