@@ -31,6 +31,18 @@ SKILL = {
         "after the push is no reason for another merge before the launch. A "
         "review at an unchanged head stays at that head. The push of a base "
         "update of an approved head follows section 8 instead.",
+        "So before every merge of the base branch into the issue worktree, "
+        "here and in section 8, compare two lists there, after the commit "
+        "and the fetch: - `git ls-files --others --ignored "
+        "--exclude-standard --directory` names what Git ignores; - `git diff "
+        "--name-only --no-renames --diff-filter=A HEAD "
+        "origin/<base-branch>` names the files that the base branch would "
+        "add.",
+        "A local file is at risk when an added path and an ignored one are "
+        "the same, or when one lies below the other. A path in a directory "
+        "that either side renamed also counts at its new place. When a local "
+        "file would be lost, or you cannot tell, do not merge: leave the "
+        "files as they are, report the paths to the Developer, and wait.",
         "4. The head is no base update of an approved commit: "
         "`approval.base_updates` in `status --json` is empty. No local pass "
         "counts at a base update (section 8).",
@@ -91,9 +103,11 @@ SKILL = {
         "update. When CI has not passed there, the update comes first, and "
         "the run follows at the new head once CI has passed there.",
         # Point 3: the update.
-        "1. Note `approval.reviewed_head`. 2. Fetch the base branch and "
-        "merge it into the PR branch in the issue worktree, without changing "
-        "anything in the merge. Do not rebase. When Git reports a conflict, "
+        "1. Note `approval.reviewed_head`. 2. Fetch the base branch, compare "
+        "the two lists of “Local files that Git ignores” in section 3, and "
+        "merge the base branch into the PR branch in the issue worktree, "
+        "without changing anything in the merge. Do not rebase. When Git "
+        "reports a conflict, "
         "resolve it within the Task, or report and wait when it needs a "
         "choice outside it. 3. Run what the repository asks for before every "
         "push, push, and update the report.",
@@ -132,9 +146,13 @@ SKILL = {
         "the approval does not hold yet, and `next_action` is `push`, or "
         "`checkpoint` or `needs_decision` when the review budget is used up. "
         "Report the update, recommend a fast-forward of the issue worktree "
-        "to the PR head, and wait. When the Developer agrees, do that with "
-        "`git merge --ff-only` and read `status` again. The approval then "
-        "counts when the head is a base update.",
+        "to the PR head, and wait. When the Developer agrees, run "
+        "`git merge --ff-only --no-overwrite-ignore <full-sha>` in the issue "
+        "worktree, with the PR head that the Developer agreed to, and read "
+        "`status` again. The approval then "
+        "counts when the head is a base update. When Git refuses, for "
+        "example because a local file is in the way, leave everything as it "
+        "is, report it, and wait.",
         # Point 9: the final report.
         "the reviewed commit and the number of base updates after it "
         "(`approval` in the last `status` before the merge),",
@@ -182,6 +200,15 @@ SPEC = (
     ("### 7.10 ", "## 8. ", "besides `base_moved` and the released "
      "`merge_hold`, which stays listed with the `flag` "
      "`--accept-merge-hold`, `merge_blockers` lists only CI entries."),
+    ("### 7.10 ", "## 8. ", "first makes sure that no local file that Git "
+     "ignores is overwritten (§12.2 rule 3)"),
+    ("### 7.10 ", "## 8. ", "with `git merge --ff-only --no-overwrite-ignore "
+     "<full-sha>`, which refuses to overwrite a local file"),
+    ("3. **Request a review", "4. **Asynchronous handoff",
+     "When a local file would be lost, or the Implementer cannot tell, it "
+     "does not merge, reports the paths, and waits."),
+    ("8. **Approval and merge [adapted]", "**Review before merge",
+     "makes sure as in rule 3 that no ignored local file is overwritten,"),
     ("### 7.10 ", "## 8. ", "so it can neither hide a moved base nor make a "
      "review valid."),
     ("### 7.10 ", "## 8. ", "which after a base update is the update and "

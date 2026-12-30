@@ -469,6 +469,24 @@ once for each push: a base that moves after the push is no reason for another
 merge before the launch. A review at an unchanged head stays at that head. The
 push of a base update of an approved head follows section 8 instead.
 
+**Local files that Git ignores.** A merge replaces a local file that Git
+ignores, without a word, when the base branch adds a file in its place, and
+nothing brings the old content back. So before every merge of the base branch
+into the issue worktree, here and in section 8, compare two lists there, after
+the commit and the fetch:
+
+- `git ls-files --others --ignored --exclude-standard --directory` names what
+  Git ignores;
+- `git diff --name-only --no-renames --diff-filter=A HEAD origin/<base-branch>`
+  names the files that the base branch would add.
+
+A local file is at risk when an added path and an ignored one are the same, or
+when one lies below the other. A path in a directory that either side renamed
+also counts at its new place. When a local file would be lost, or you cannot
+tell, do not merge: leave the files as they are, report the paths to the
+Developer, and wait. The option `--no-overwrite-ignore` does not protect them in
+an ordinary merge.
+
 ### Starting a review early
 
 An early start is a review that may begin while the head's checks are still
@@ -1343,10 +1361,11 @@ leave it as it is, also while the approval waits for the Developer.
 **The update.**
 
 1. Note `approval.reviewed_head`.
-2. Fetch the base branch and merge it into the PR branch in the issue worktree,
-   without changing anything in the merge. Do not rebase. When Git reports a
-   conflict, resolve it within the Task, or report and wait when it needs a
-   choice outside it.
+2. Fetch the base branch, compare the two lists of “Local files that Git
+   ignores” in section 3, and merge the base branch into the PR branch in the
+   issue worktree, without changing anything in the merge. Do not rebase. When
+   Git reports a conflict, resolve it within the Task, or report and wait when
+   it needs a choice outside it.
 3. Run what the repository asks for before every push, push, and update the
    report. When that run shows that the merged code needs a change, make the
    change as a commit of its own; the new head then needs a review.
@@ -1384,9 +1403,12 @@ again at “When to update”.
 issue worktree is then behind the PR head, so the approval does not hold yet, and
 `next_action` is `push`, or `checkpoint` or `needs_decision` when the review
 budget is used up. Report the update, recommend a fast-forward of the issue
-worktree to the PR head, and wait. When the Developer agrees, do that with
-`git merge --ff-only` and read `status` again. The approval then counts when the
-head is a base update.
+worktree to the PR head, and wait. When the Developer agrees, run
+`git merge --ff-only --no-overwrite-ignore <full-sha>` in the issue worktree,
+with the PR head that the Developer agreed to, and read `status` again. The
+approval then counts when the head is a base update. When Git refuses, for
+example because a local file is in the way, leave everything as it is, report
+it, and wait.
 
 ### The merge and what follows it
 
