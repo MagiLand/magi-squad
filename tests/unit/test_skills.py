@@ -2812,8 +2812,9 @@ class OtherHeadsSkillTests(unittest.TestCase):
         ), decisions)
         finishing = section(self.implementer, "## 8. Approval", "## 9.")
         self.assertIn(
-            "validate, push, update the report, and request review of the "
-            "new head.", finishing)
+            "Otherwise it is an ordinary new head: act on `next_action`. It "
+            "needs a review, and a hold in that review needs a new release.",
+            finishing)
         # Outside section 3, the skill names the command only for the same
         # head: never with a head to close, and never the finished
         # Reviewer of an earlier head.
@@ -2894,8 +2895,11 @@ class OtherHeadsSkillTests(unittest.TestCase):
                 "the PR (§8.3), by `pr merge` or `pr cleanup` (§7.10), or by "
                 "the Implementer with `reviewer close` (§8.9).",)),
             ("**Moved base.**", "**Stale approval", (
-                "updates the report, reapplies the hold rule, and has the "
-                "new head reviewed.",)),
+                "validates, pushes, updates the report, and reapplies the "
+                "hold rule, for which a hold that the Developer has released "
+                "stays released.",
+                "Otherwise the Implementer has the new head reviewed, and a "
+                "hold in that review needs a new release.",)),
             ("### 8.3 Request", "### 8.4", (
                 "refuses when a live agent already carries the Reviewer name "
                 "(use `reviewer adopt` or `reviewer close`);",
@@ -4793,8 +4797,9 @@ class CriterionReachSkillTests(unittest.TestCase):
         self.assert_follow(
             SECOND_NOT_FIXED,
             "`decided`, and `needs-human` apply to every thread.",
-            "After fixes, run relevant tests, commit, push, and update "
-            "`pr report`. Reapply the hold rule to the whole PR",
+            "After fixes, merge a moved base branch (section 3), run "
+            "relevant tests, commit, push, and update `pr report`. Reapply "
+            "the hold rule to the whole PR",
             self.paragraphs("## 5. Consume feedback", "## 6."))
 
     def test_section_7_records_an_amended_task(self) -> None:
@@ -6019,7 +6024,8 @@ class CheckpointSkillTests(unittest.TestCase):
             "after an answer from the Developer, go on with step 4.",
             "4. Fix what you found together with the open findings, and then "
             "do everything that this section asks for after fixes, up to the "
-            "launch: tests, commit, push, report, a disposition on every "
+            "launch: the merge of a moved base, tests, commit, push, "
+            "report, a disposition on every "
             "finding, and the hold rule.",
             "record the dispositions and stay at the same head.",
             "5. Run `budget extend`. The body file says which common cause "
@@ -6050,8 +6056,10 @@ class CheckpointSkillTests(unittest.TestCase):
              "When the review budget is used up, follow “The checkpoint” in "
              "section 5 while `budget.automatic_extension_available` in "
              "`status --json` is `true`; when it is `false`, report and "
-             "wait. Report and wait as well when a conflict needs a choice "
-             "outside the Task."),
+             "wait."),
+            ("## 8. Approval", "## 9.",
+             "When Git reports a conflict, resolve it within the Task, or "
+             "report and wait when it needs a choice outside it."),
             ("## 9. Manual", "## 10.",
              "Every other option that you recommend here and that continues "
              "the loop names the same budget. Recommend another option, and "
@@ -6377,8 +6385,9 @@ LASTING_SECTION_7 = (
     "in one message and record neither answer before you have both. The "
     "withdrawal does not wait. Once the answer is recorded, take the "
     "question out of the report. When the answer needs a change to the code, "
-    "do not merge the present head: make the change, push it, and have the "
-    "new head reviewed. Record the standing instruction again after the "
+    "do not merge the present head: make the change, merge a moved base "
+    "branch (section 3), push, and have the new head reviewed. Record "
+    "the standing instruction again after the "
     "answer, and after that push when there is one, unless the Developer "
     "said otherwise or a hold applies. When the PR is stopped, section 9 "
     "says what to do. When it is merged already, put the question into the "
@@ -6594,7 +6603,8 @@ class LastingEffectSkillTests(unittest.TestCase):
              "withdrawal does not wait. Once the answer is recorded, it "
              "takes the question out of the report. When the answer needs a "
              "change to the code, it does not merge the present head: it "
-             "makes the change, pushes it, and has the new head reviewed. It "
+             "makes the change, merges a moved base branch (rule 3, #250), "
+             "pushes, and has the new head reviewed. It "
              "records the standing instruction again after the answer, and "
              "after that push when there is one, unless the Developer said "
              "otherwise or a hold applies. When the PR is stopped, rule 9 "

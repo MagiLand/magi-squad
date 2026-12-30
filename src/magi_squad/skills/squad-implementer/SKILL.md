@@ -326,7 +326,8 @@ issue has a pull request.
 
 Understand the issue, repository instructions, and relevant existing
 code; implement the requested scope; run relevant tests, checks, and validation;
-commit and push the branch. Keep the interactive session in the primary
+commit and push the branch, after merging a moved base branch as “A moved base
+before a review” in section 3 says. Keep the interactive session in the primary
 checkout and execute implementation commands with the issue worktree as cwd.
 
 Put report files, probe scripts, and validation output in
@@ -453,6 +454,19 @@ duty.
 When the configuration has `local_ci`, “Using a local CI run” below says what
 the report states before every launch, and when a local run may stand in for
 checks that are still pending.
+
+### A moved base before a review
+
+Before each push of new commits that a review follows, fetch the base branch
+and, when it has commits that the PR branch does not hold, merge it into the PR
+branch in the issue worktree, so that one review covers both. This holds for the
+push before the first review, for fixes, for an amended Task, and for a change
+that follows from an answer. Do not rebase. Resolve conflicts within the Task,
+and report and wait when one needs a choice outside it. Do it before you
+validate, and once for each push: a base that moves after the push is no reason
+for another merge before the launch. A review at an unchanged head stays at
+that head. The push of a base update of an approved head follows section 8
+instead.
 
 ### Starting a review early
 
@@ -598,6 +612,8 @@ when all of these hold:
    this head, when there is one, says `Local CI: accepted` in its Evidence.
 3. No unsettled finding names a failed check or asks for the result of a
    check. While one does, wait for the forge.
+4. The head is no base update of an approved commit: `approval.base_updates` in
+   `status --json` is empty. No local pass counts at a base update (section 8).
 
 After a rerun at this head, a check must have waited for `wait_minutes` again.
 The command sees to that, because a rerun gives a check a new time. After an
@@ -619,6 +635,7 @@ at that moment:
   implementer issues/comments/<id>`, where `<id>` is the `id` in
   `local_ci.result`. So that you can compare the two, also give the time of
   each rerun in the line that rule 8 above asks for;
+- the head is no base update, as condition 4 above says;
 - before a merge, and before a report that the head is ready to merge: the
   approving review says `Local CI: accepted`.
 
@@ -760,7 +777,8 @@ act on the derived `next_action`; `merge` proceeds through section 8 without
 a routine confirmation, while `approved` waits. Read the full reviews, inline
 threads, suggestions, and decisions in that output. A notification is not evidence of
 approval or of a finding's validity. If the head changed, use the current PR
-state and do not apply an old approval.
+state and do not apply an old approval on your own judgement: `approval` in that
+output says whether it carried over to a base update (section 8).
 
 After an early start (section 3), read `ci` in that output before you act on
 the review. Fix a failed check that the change caused in the same push as the
@@ -882,7 +900,7 @@ Ask about all such findings in one message. While the PR is not stopped, you
 may fix other findings meanwhile. When it is stopped, the question belongs to
 the report of section 9.
 
-After fixes, run relevant tests,
+After fixes, merge a moved base branch (section 3), run relevant tests,
 commit, push, and update `pr report`. Reapply the hold rule to the whole PR
 and withdraw the standing instruction if a hold now applies. Then run
 `reviewer launch --pr <PR>` after section 3's wait for checks; at a new head
@@ -920,22 +938,25 @@ continued or the Task was amended since, go through these steps in order:
    back to the checkpoint without a new review in between, for example after an
    answer from the Developer, go on with step 4.
 4. Fix what you found together with the open findings, and then do everything
-   that this section asks for after fixes, up to the launch: tests, commit,
-   push, report, a disposition on every finding, and the hold rule. When no
-   code changes, because no finding needs a fix and the wider check found
-   nothing, record the dispositions and stay at the same head. The rules for a
-   same-head review then apply.
+   that this section asks for after fixes, up to the launch: the merge of a
+   moved base, tests, commit, push, report, a disposition on every finding, and
+   the hold rule. When no code changes, because no finding needs a fix and the
+   wider check found nothing, record the dispositions and stay at the same head.
+   The rules for a same-head review then apply.
 5. Run `budget extend`. The body file says which common cause you found or that
    you found none, what the wider check covered, and what you changed.
 6. Read `status` again and follow `next_action`.
 
 **When the latest review did not ask for changes**, there is no wider check. Do
-the work that the case needs, for example the merge of the moved base (section
-8), then run `budget extend` with a body file that says why another review is
-needed, and go on with step 6. One case may need no further review: the latest
-review approved the current head, and only the issue worktree is at another
-commit. Then restore the worktree or, when that commit belongs to the pull
-request, push it, and read `status` again before any extension.
+the work that the case needs, for example a change that an amended Task asks
+for, then run `budget extend` with a body file that says why another review is
+needed, and go on with step 6. A merge of the moved base after an approval leads
+here only when it is no base update (section 8). Two cases may need no further
+review. In the first, the latest review approved the current head, and only the
+issue worktree is at another commit. Then restore the worktree or, when that
+commit belongs to the pull request, push it, and read `status` again before any
+extension. In the second, somebody updated the approved branch on the forge:
+follow “An update made on the forge” in section 8 before any extension.
 
 **When `budget extend` fails.** On exit 4 read `status` and follow
 `next_action`. After a forge failure the comment may exist, so read `status`
@@ -1138,30 +1159,31 @@ instruction, also one on a finding, settles an open `needs_human` verdict. So
 while one is open, ask both questions in one message and record neither answer
 before you have both. The withdrawal does not wait. Once the answer is recorded,
 take the question out of the report. When the answer needs a change to the code,
-do not merge the present head: make the change, push it, and have the new head
-reviewed. Record the standing instruction again after the answer, and after that
-push when there is one, unless the Developer said otherwise or a hold applies.
-When the PR is stopped, section 9 says what to do. When it is merged already,
-put the question into the final report, which then needs an answer, and change
-nothing else.
+do not merge the present head: make the change, merge a moved base branch
+(section 3), push, and have the new head reviewed. Record the standing
+instruction again after the answer, and after that push when there is one,
+unless the Developer said otherwise or a hold applies. When the PR is stopped,
+section 9 says what to do. When it is merged already, put the question into the
+final report, which then needs an answer, and change nothing else.
 
-When the Developer changes the Task (at a stop, section 9 says when to post
-it), write the complete amended `## Task` section and run
-`magi-squad decision post --as implementer --pr <PR>
---finding none --kind task-amendment --recommendation <value> --task
-<task-file> --body <decision-file>`, adding `--budget <n>` when the answer
-also extends the budget. This posts the amendment before mirroring it to the PR
-body. An amended criterion that puts a limit on code that already exists states
-its reach, as section 1 says. If status reports
-`task_body_stale`, re-run the same command. Read `status` before the launch:
-when `next_action` is `checkpoint`, `budget extend` comes first, as “The
-checkpoint” in section 5 says. When it is not, or once it is done, launch a
-fresh Reviewer for the current head, even if no code changed; an earlier
-approval no longer covers the Task. When the head is still the one that the
-finished Reviewer reviewed, first close that Reviewer with
-`reviewer close --pr <PR>`; at a new head the launch closes it (section 3). After recording the amendment, record
-the standing instruction again unless the Developer said otherwise or a hold
-applies. If that Reviewer was already closed, use the CLI's reported resource state rather than attempting to remove it twice.
+When the Developer changes the Task (at a stop, section 9 says when to post it),
+write the complete amended `## Task` section and run `magi-squad decision post
+--as implementer --pr <PR> --finding none --kind task-amendment --recommendation
+<value> --task <task-file> --body <decision-file>`, adding `--budget <n>` when
+the answer also extends the budget. This posts the amendment before mirroring it
+to the PR body. An amended criterion that puts a limit on code that already
+exists states its reach, as section 1 says. If status reports `task_body_stale`,
+re-run the same command. When the amended Task needs a change to the code, make
+it and merge a moved base branch before the push (section 3). Read `status`
+before the launch: when `next_action` is `checkpoint`, `budget extend` comes
+first, as “The checkpoint” in section 5 says. When it is not, or once it is
+done, launch a fresh Reviewer for the current head, even if no code changed; an
+earlier approval no longer covers the Task. When the head is still the one that
+the finished Reviewer reviewed, first close that Reviewer with `reviewer close
+--pr <PR>`; at a new head the launch closes it (section 3). After recording the
+amendment, record the standing instruction again unless the Developer said
+otherwise or a hold applies. If that Reviewer was already closed, use the CLI's
+reported resource state rather than attempting to remove it twice.
 
 ## 8. Approval, review before merge, and finishing
 
@@ -1226,12 +1248,15 @@ call the approved PR ready to merge, and give the same lists in the report:
 - Otherwise name each entry left, and go on with the points below.
 
 Handle the entries of `merge_blockers` in this order, after such a report and
-before a merge. Points 1 to 3 are only about an entry that nothing covers: its
-`flag` is `null`, or it is `--accept-local-ci` while the local pass does not
-count. For a covered entry, do not wait, fix, or rerun anything, and ask the
-Developer nothing. After each wait, each rerun, and each local run, read
-`status` again, act on its `next_action`, and look at every entry and its `flag`
-anew before you repeat a step or send a report:
+before a merge. When `base_moved` is among them and the merge instruction is
+given, “Updating an approved branch” below comes before the wait of point 1, so
+that you do not wait for checks at a head that is about to be replaced. Points 1
+to 3 are only about an entry that nothing covers: its `flag` is `null`, or it is
+`--accept-local-ci` while the local pass does not count. For a covered entry, do
+not wait, fix, or rerun anything, and ask the Developer nothing. After each
+wait, each rerun, and each local run, read `status` again, act on its
+`next_action`, and look at every entry and its `flag` anew before you repeat a
+step or send a report:
 
 1. **Pending.** While such a check is pending or such a run has not completed,
    wait with `magi-squad pr checks --pr <PR> --wait 300 --json`, giving the shell
@@ -1254,8 +1279,8 @@ anew before you repeat a step or send a report:
    `ci-exception` (section 7).
 4. **The other kinds.** Reply on the threads of `unaddressed_findings`; a
    `merge_hold` needs the Developer's release, as above; `base_moved` is handled
-   as below, without a first try of `pr merge`; after `not_approved` or
-   `not_open`, act on `next_action`.
+   as “Updating an approved branch” below says, without a first try of
+   `pr merge`; after `not_approved` or `not_open`, act on `next_action`.
 
 When `next_action` is `merge`, or the Developer instructs the merge, proceed
 without another confirmation once every entry has a `flag` that counts, apart
@@ -1267,21 +1292,99 @@ never replaces the Developer's instruction to merge. After a refusal, read
 `status` again and handle its entries.
 
 Run `magi-squad pr merge --as implementer --pr <PR>` from the primary checkout
-under the standing instruction or the Developer's later instruction. If the
-approved SHA is no longer the head, the newer head must be reviewed. If
+under the standing instruction or the Developer's later instruction. A head that
+is neither the reviewed commit nor a base update of it must be reviewed. If
 `merge_blockers` lists `base_moved` or `pr merge` refuses because the base
-moved, under either a standing or an explicit merge instruction, and the
-Developer has not accepted the moved base, merge the fetched base branch into
-the PR branch in the issue worktree (do not rebase), resolve conflicts within
-the Task, validate, push, update the report, and request review of the new head.
-Reapply the hold rule after the push. When the review budget is used up, follow
-“The checkpoint” in section 5 while `budget.automatic_extension_available` in
-`status --json` is `true`; when it is `false`, report and wait. Report and wait
-as well when a conflict needs a choice outside the Task. A same-head review
-still carries the old merge-base and does not fix this refusal.
-`--accept-moved-base` remains the Developer's explicit choice. The
-`pr_hold_label` hold label is not a merge hold: `pr merge` ignores it, and the
-label stays on the PR.
+moved, and the Developer has not accepted the moved base, follow “Updating an
+approved branch” below. A same-head review still carries the old merge-base and
+does not fix this refusal. `--accept-moved-base` remains the Developer's explicit
+choice. The `pr_hold_label` hold label is not a merge hold: `pr merge` ignores
+it, and the label stays on the PR.
+
+### Updating an approved branch
+
+A *base update* is a head that only merges the moved base branch into an
+approved head, without a conflict in Git's text merge. The approval, a recorded
+hold release, and any other test run that the approved head passed count for the
+new head too, however often the base moves. `approval` in `status --json`
+decides whether a head is one, not you: `reviewed_head` is the commit that the
+review approved, `base_updates` lists the updates since then, and `not_carried`
+says why the approval did not carry over. With `"pr_checks": "none"` in the
+configuration it never does.
+
+**When to update.** Update the branch only when all of these hold. Otherwise
+leave it as it is, also while the approval waits for the Developer.
+
+- `approval.approved` is `true`, and `merge_blockers` lists `base_moved`.
+- The Developer has given the merge instruction, standing or later, and has not
+  accepted the moved base.
+- Any hold is released, and the release is recorded.
+- `merge_blockers` lists nothing else but CI entries: `ci_check`, `ci_run`,
+  `ci_unavailable`, `ci_none`, and `required_check`.
+
+**CI entries at the approved head.** Look at them before the update:
+
+- A failed check that nothing covers comes first, as point 2 above says. A fix
+  for it is a new commit that needs a review. When the moved base already holds
+  the fix, the update is the repair.
+- For any other CI entry, do not wait and ask nothing before the update, because
+  the checks run again at the new head. A `ci-exception` or a local pass for the
+  old head does not count there. When an entry blocks the merge at the new head
+  too, the points above apply to it anew.
+- When the repository asks for another test run after the approval and CI has
+  passed at the approved head, that run comes before the update. When CI has not
+  passed there, the update comes first, and the run follows at the new head once
+  CI has passed there.
+
+**The update.**
+
+1. Note `approval.reviewed_head`.
+2. Fetch the base branch and merge it into the PR branch in the issue worktree,
+   without changing anything in the merge. Do not rebase. When Git reports a
+   conflict, resolve it within the Task, or report and wait when it needs a
+   choice outside it.
+3. Run what the repository asks for before every push, push, and update the
+   report. When that run shows that the merged code needs a change, make the
+   change as a commit of its own; the new head then needs a review.
+4. Apply the hold rule to the whole PR, as after every push. A hold that the
+   Developer has released stays released and withdraws nothing.
+5. Read `status`. While `approval.approved` is `true`, start no review, do not
+   run `budget extend`, and record no new release or merge instruction.
+   Otherwise it is an ordinary new head: act on `next_action`. It needs a review,
+   and a hold in that review needs a new release. When the review budget is used
+   up, follow “The checkpoint” in section 5 while
+   `budget.automatic_extension_available` in `status --json` is `true`; when it
+   is `false`, report and wait.
+
+**The checks after the push.** `next_action` can already be `merge` or
+`approved` before any check exists. First wait until checks appear, as in an
+early start: run `magi-squad pr checks --pr <PR> --wait 30 --json`, giving the
+shell command a timeout longer than the wait, and repeat it while `summary` is
+`none`, at most ten times. Only then treat `ci_none`, or a `required_check` whose
+`result` is `null`, as point 3 above says. Then handle the entries of
+`merge_blockers` by the points above.
+
+Run no `pr local-ci` at a base update, because no local pass counts there. When
+the configuration has `local_ci` and a check has waited for a runner for
+`wait_minutes`, tell the Developer once that no local pass counts here, and go
+on waiting.
+
+**The merge.** The instruction to merge still holds. When nothing else blocks,
+run `pr merge` without a new report “ready to merge”, also when `next_action` is
+`approved`, and with `--accept-merge-hold` for the released hold. The exception:
+when the hold rule finds an item that the Developer has not released, withdraw a
+standing instruction, report, and wait. When `base_moved` is listed again, start
+again at “When to update”.
+
+**An update made on the forge**, for example with an “Update branch” button. The
+issue worktree is then behind the PR head, so the approval does not hold yet, and
+`next_action` is `push`, or `checkpoint` or `needs_decision` when the review
+budget is used up. Report the update, recommend a fast-forward of the issue
+worktree to the PR head, and wait. When the Developer agrees, do that with
+`git merge --ff-only` and read `status` again. The approval then counts when the
+head is a base update.
+
+### The merge and what follows it
 
 Report visible human-approval or required-check requirements and any forge
 refusal. After a successful merge the PR description is frozen: `pr report`
@@ -1322,20 +1425,19 @@ the final report and change nothing. A failed label change is reported and
 does not affect the merge result. `issue label` never removes `needs-triage`,
 `needs-info`, `ready-for-human`, or `wontfix`.
 
-Then send one report needing no answer:
-merge commit, method, integration check, whether the merge closed the issue or
-left it open as a partial delivery (`closes_issue` in the `pr merge` or
-`pr cleanup` result), each issue whose labels the issue-closing rule changed
-and what changed, or that the repository documents no such rule, CI at the
-approved head, a local result that was used, for which checks, and on which
-operating system (section 3), each entry that a `ci-exception` covered, the
-push run's result from that read (the merge
-commit, the
-summary, and each check with its result), every rerun and its result (section
-3), every cleanup step, fast-forward
-result, every optional finding with ID, title, and disposition, each deferred
-finding with its ID, title, and follow-up issue, and every issue you filed
-with `issue create`.
+Then send one report needing no answer: merge commit, method, integration check,
+the reviewed commit and the number of base updates after it (`approval` in the
+last `status` before the merge), whether the merge closed the issue or left it
+open as a partial delivery (`closes_issue` in the `pr merge` or `pr cleanup`
+result), each issue whose labels the issue-closing rule changed and what
+changed, or that the repository documents no such rule, CI at the approved head,
+a local result that was used, for which checks, and on which operating system
+(section 3), each entry that a `ci-exception` covered, the push run's result
+from that read (the merge commit, the summary, and each check with its result),
+every rerun and its result (section 3), every cleanup step, fast-forward result,
+every optional finding with ID, title, and disposition, each deferred finding
+with its ID, title, and follow-up issue, and every issue you filed with `issue
+create`.
 
 `pr merge` removes `<scratch_root>/issue-<N>` after a verified merge, subject
 to cleanup safeguards; do not recreate it for a post-merge report. When the
@@ -1354,19 +1456,25 @@ direct Git or forge commands. Report the `pr cleanup` result in the final
 report.
 
 When the forge reports the PR merged and `pr merge` did not merge it, for
-example through a merge train, run
-`magi-squad pr cleanup --as implementer --pr <PR>` once from the primary
-checkout without asking. It proves from the implementation record that the PR
-is the loop's own, verifies that the forge integrated the local head, and runs
-the same cleanup steps; its result carries `merged_outside_pr_merge: true`,
-`approved_head`, and `merged_head`. Then report to the Developer that the forge
-merged the PR outside the loop, saying whether `approved_head` equals
-`merged_head`, or, when `merged_head` is null, that the merged source could not
-be established; whether a review-before-merge item held the PR; and which
-Reviewer workspaces the cleanup closed, since a review may have been cut
-short. If it fails, report the failed step and wait. The rest of this section
-then applies as after any merge: the read of the push run with
-`pr checks --merge-commit --wait`, `closes_issue`, and the issue-closing rule.
+example through a merge train, run `magi-squad pr cleanup --as implementer --pr
+<PR>` once from the primary checkout without asking. Read `status` before that,
+because the cleanup removes what `status` needs to recognize a base update; when
+that read fails, run the cleanup anyway. The cleanup proves from the
+implementation record that the PR is the loop's own, verifies that the forge
+integrated the local head, and runs the same cleanup steps; its result carries
+`merged_outside_pr_merge: true`, `approved_head`, and `merged_head`. Then report
+to the Developer that the forge merged the PR outside the loop, saying whether
+`approved_head` equals `merged_head`, or, when `merged_head` is null, that the
+merged source could not be established; whether a review-before-merge item held
+the PR; and which Reviewer workspaces the cleanup closed, since a review may
+have been cut short. Here `approved_head` is the commit that the review named.
+When it differs from `merged_head`, say that the difference is only base updates
+if the `status` from before the cleanup had `approval.approved` `true` and
+`target.head` equal to `merged_head`. Otherwise say that `status` did not show
+the merged head as approved. If it fails, report the failed step and wait. The
+rest of this section then applies as after any merge: the read of the push run
+with `pr checks --merge-commit --wait`, `closes_issue`, and the issue-closing
+rule.
 
 ## 9. Manual intervention
 

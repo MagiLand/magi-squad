@@ -87,8 +87,9 @@ RULES = {
         "Developer says so, and you record a `ci-exception` (section 7).",
         "4. **The other kinds.** Reply on the threads of "
         "`unaddressed_findings`; a `merge_hold` needs the Developer's "
-        "release, as above; `base_moved` is handled as below, without a "
-        "first try of `pr merge`; after `not_approved` or `not_open`, act on "
+        "release, as above; `base_moved` is handled as “Updating an "
+        "approved branch” below says, without a first try of `pr merge`; "
+        "after `not_approved` or `not_open`, act on "
         "`next_action`.",
         "proceed without another confirmation once every entry has a `flag` "
         "that counts, apart from a moved base that the Developer accepted.",
@@ -100,10 +101,8 @@ RULES = {
         "After a refusal, read `status` again and handle its entries.",
         # REV-10 of PR #280.
         "If `merge_blockers` lists `base_moved` or `pr merge` refuses "
-        "because the base moved, under either a standing or an explicit "
-        "merge instruction, and the Developer has not accepted the moved "
-        "base, merge the fetched base branch into the PR branch in the issue "
-        "worktree (do not rebase),",
+        "because the base moved, and the Developer has not accepted the "
+        "moved base, follow “Updating an approved branch” below.",
     ),
     ("squad-implementer", "9. Manual intervention"): (
         "A standing instruction, a `task-approval`, a `hold-release`, and a "

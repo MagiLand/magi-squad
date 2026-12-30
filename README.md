@@ -288,7 +288,8 @@ repository that runs no checks on pull requests, it would therefore refuse every
 merge: add `"pr_checks": "none"` to `.agent-squad/config.json` by hand there,
 after every machine that uses this file has the new CLI, because an older one
 refuses the file. The default is `"expected"`. With `"none"`, a check that does
-exist still has to pass.
+exist still has to pass, and an approval never carries over when the base branch
+moves, because nothing would test the combined code.
 
 A pull request starts with a budget of `max_review_passes` reviews, by default
 three. When they are used up and you have set no budget on that pull request,
@@ -325,7 +326,10 @@ forge before the merge still wins. `pr merge` uses a local pass only with
 run is acceptable for the change, and the Reviewer checks that. It is ruled out
 when the change touches the script, a CI workflow file, or a file that
 `excluded_paths` matches, and when the result depends on the runner's
-environment. Keep three things in mind:
+environment. A local pass never counts at a base update, which is a merge of the
+moved base branch into an approved head (see
+[Merge and cleanup](#merge-and-cleanup)): the Implementer runs no script there
+and waits for the checks on the forge. Keep three things in mind:
 
 - The script runs the pull request's code on your machine with your access.
   The CLI removes the variables `GH_TOKEN`, `GITHUB_TOKEN`,
@@ -553,7 +557,9 @@ checks are pending, and neither a pending check nor a failure that the change
 is shown not to have caused holds back the approval; the merge still waits
 until the checks pass, unless you allow it without a check that you name. With
 `local_ci` set, an accepted local pass may stand in for checks that no runner
-has taken, before a review and before the merge.
+has taken, before a review and before the merge. It counts only at the commit
+that was reviewed: once the Implementer has merged a moved base branch into an
+approved one, the checks on the forge have to pass.
 
 When a check failed for a reason outside the change, such as a job that no
 runner took, a runner that stopped, a time limit on a slow machine, or a failed
@@ -681,7 +687,9 @@ define the exact grammar. In summary:
   `STOPPED` halts automatic review until a later authorized continuation;
   standing merge instructions and withdrawals, `task-approval`, `hold-release`,
   `ci-exception`, and a decision on a finding cannot provide that continuation.
-  A new commit or Task amendment invalidates the earlier approval.
+  A new commit or Task amendment invalidates the earlier approval. The one
+  exception is a commit that only merges the moved base branch, without a
+  conflict (see [Merge and cleanup](#merge-and-cleanup)).
 - `AGENT_SQUAD/0.5.0 EXTENDED budget=<n>` records that the Implementer extended
   the review budget to `<n>` without asking you. `budget extend` writes it, and
   it counts only from the Implementer's account. It is not a decision of yours:
@@ -792,11 +800,21 @@ magi-squad pr merge --as implementer --pr 43
 The command verifies current approval, refuses until the checks at that commit
 have passed, guards the merge with the full head, and uses the configured
 `merge` or `squash` method. If the base branch moved, it refuses. Under a
-standing or explicit merge instruction, the Implementer merges the base into
-the PR branch, validates, pushes, and has the new head reviewed. When the
-review budget is used up, it extends it as described above while an automatic
+standing or explicit merge instruction, and once any hold is released, the
+Implementer merges the base into the PR branch, validates, and pushes. When Git
+merges the two without a conflict and the commit changes nothing else, the new
+head is a *base update*: your release of a hold and the approval count for it
+too, no review is used, and only the checks at the new head still have to pass.
+This holds as often as the base moves. Two changes that merge cleanly but
+contradict each other are then merged unless a check finds it. `status` shows in
+`approval` which commit was reviewed, the base updates since then, and why an
+approval did not carry over. It never does with `"pr_checks": "none"`, or with a
+Git older than 2.38. Any other new head is reviewed. When the review budget is
+then used up, the Implementer extends it as described above while an automatic
 extension is available, and otherwise asks you. It also asks you when resolving
-a conflict needs a choice outside the Task. Only your explicit acceptance
+a conflict needs a choice outside the Task. When you update the branch on the
+forge yourself, it asks before it moves its worktree to that commit. Only your
+explicit acceptance
 permits `--accept-moved-base`. A latest-review hold also refuses merge; only
 your instruction after seeing that hold permits `--accept-merge-hold`, and the
 Implementer first records your release as a `hold-release` decision: the flag
@@ -869,7 +887,9 @@ record, and runs the same cleanup steps, including
 closing any Reviewer still working on the PR. Its result carries
 `merged_outside_pr_merge: true`, `approved_head`, and `merged_head`, and the
 Implementer reports to you that the PR was merged outside the loop and whether
-the merged source was the approved head.
+the merged source was the approved head. There `approved_head` is the commit
+that was reviewed; when the merged one differs from it only by base updates, the
+report says so.
 
 ## What the tool records locally
 
