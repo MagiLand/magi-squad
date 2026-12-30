@@ -448,7 +448,8 @@ Then act on `summary`:
   the Developer and wait.
 
 If `head_changed` is true, re-read `status` and start again for the current
-head. The CLI does not enforce these results; following them is your duty.
+head. No command enforces these results before a launch; following them is your
+duty.
 When the configuration has `local_ci`, “Using a local CI run” below says what
 the report states before every launch, and when a local run may stand in for
 checks that are still pending.
@@ -1067,6 +1068,8 @@ decision (`--finding none`) names its kind with `--kind`:
   pass (section 9); `--budget <n>` is required.
 - `hold-release`: the Developer releases a merge hold after seeing it
   (section 8). It takes neither `--budget` nor `--task`.
+- `ci-exception`: the Developer allows the merge although CI entries of
+  `merge_blockers` block it (below).
 - `answer`: any other choice or answer, such as an approach or the answer to
   a `needs_human` question.
 
@@ -1075,9 +1078,25 @@ refuses a body file that begins with one. It refuses a kind that contradicts
 the PR: `continuation` unless the PR is stopped, `closing-pass` unless the
 PR is stopped and its latest `STOPPED` has `reason=budget`, `budget` and
 `answer` while it is stopped, `hold-release` unless the latest tagged review
-carries a merge hold. `task-approval` and `hold-release` are records: like a standing
-instruction, neither lifts a stop nor settles `needs_decision`. A decision on
-a finding lifts no stop either (section 9).
+carries a merge hold, `ci-exception` for another head than the PR's or for an
+entry that does not block the merge now. `task-approval`, `hold-release`, and
+`ci-exception` are records: like a standing instruction, none of them lifts a
+stop or settles `needs_decision`. A decision on a finding lifts no stop either
+(section 9).
+
+Only the Developer's own words about these entries at this commit allow a
+`ci-exception`. A standing merge instruction, a wish to merge that names no
+entry, and a permission for an earlier head are not such words. Write the
+entries that the Developer allowed, copied from `merge_blockers` in `status
+--json`, as a JSON list into a file, and run `magi-squad decision post --as
+implementer --pr <PR> --finding none --kind ci-exception --recommendation
+<value> --head <full-sha> --ci-exception <file> --body <file>`, whose body file
+quotes the Developer. Only the latest one for the current head counts, so a
+second one repeats the entries that the first one allowed. A check that was
+pending when the Developer allowed it, and then failed, needs a new permission.
+
+Never add `pr_checks` to the configuration on your own judgement. Only the
+Developer decides that a repository runs no checks on pull requests.
 
 On `needs_human`, or before a `needs-human` disposition, relay the required
 decision to the Developer and wait for the answer. Record the actual answer,
@@ -1169,11 +1188,15 @@ Verify approval through `status`, never from the Herdr notification alone.
 Reply on every unsettled thread, blocking or optional, before merging or
 reporting approval.
 
-When `next_action` is `approved`, read `ci.summary` for the approved head
-before you report the approval, also when no review was an early start. When it
-is `passed`, or `none` in a repository that runs no checks on pull requests,
-send “approved at `<full-sha>`, ready to merge”, listing every optional
-finding with its ID, title, and disposition, each deferred finding with its ID, title, and
+When `next_action` is `approved`, read `merge_blockers` in `status --json` before
+you report the approval, also when no review was an early start. It lists
+everything that keeps `pr merge` from merging now, and `pr merge` decides by the
+same list. The `flag` of an entry is the option with which `pr merge` goes past
+it, or `null`. A `flag` of `--accept-local-ci` counts only while the local pass
+counts under “Using a local CI run” in section 3; otherwise treat that entry as
+one whose `flag` is `null`. When each entry has a `flag`, is a `merge_hold`, or
+is `base_moved`, send “approved at `<full-sha>`, ready to merge”, listing every
+optional finding with its ID, title, and disposition, each deferred finding with its ID, title, and
 follow-up issue, any hold's item and reason, and every issue you filed with
 `issue create`, then wait. For a hold, the report recommends exactly one
 option: release the hold and merge, or what must change first. Only the
@@ -1191,43 +1214,48 @@ small harm of section 1 with its level. While a question about a lasting effect
 is open, section 7 says what a report of an approval says instead of “ready to
 merge”.
 
-When a local pass already counts under “Using a local CI run” in section 3,
-send “approved at `<full-sha>`, ready to merge” as well, with the same lists,
-and name the local result. Otherwise, with any other `ci.summary`, do not call
-the approved PR ready to merge, and give the same lists in the report:
+Name in that report each entry that a `ci-exception` covers, and the local result
+when a `flag` rests on it. In every other case do not call the approved PR ready
+to merge, and give the same lists in the report:
 
-- `pending`: send “approved at `<full-sha>`, checks still pending” at once.
-  Then wait with `magi-squad pr checks --pr <PR> --wait 300 --json`, giving
-  the shell command a timeout longer than the wait, repeat it while `summary`
-  is `pending`, and act on the new summary as this section says for
-  `approved`. After each run, when `head_changed` is true or the returned
-  `head` is not the approved head, re-read `status` and act on its
-  `next_action` instead. Carry out a Developer instruction to merge that arrives in
-  between under the next paragraph. When the configuration has `local_ci`,
-  apply “Using a local CI run” (section 3) during this wait. Once a local pass
-  counts there, send “approved at `<full-sha>`, ready to merge” with the same
-  lists, and name the local result.
-- `failed`: rerun the failed checks when the rules of section 3 allow it, and
-  then go on as for `pending`. A fix within the Task is a new commit, whose
-  head is reviewed. When neither is possible, report the approval together
-  with the failed check and wait for the Developer.
-- `unavailable`, or `none` in a repository that runs checks on pull requests:
-  report the approval together with that limitation and any `reason`, and wait
-  for the Developer.
+- While a check is pending or a workflow run has not completed (`ci_check` with
+  the `result` `pending`, or `ci_run`), send “approved at `<full-sha>`, checks
+  still pending” at once, and go on with point 1 below. Carry out a Developer
+  instruction to merge that arrives in between as for `merge`.
+- Otherwise name each entry that blocks, and go on with the points below.
 
-When `next_action` is `merge`, proceed without another confirmation. Before
-`pr merge`, confirm in `status` or `pr checks` that `ci.summary` for the
-approved head is `passed`, or `none` in a repository that runs no checks on
-pull requests. The one exception is a local pass that counts under “Using a
-local CI run” in section 3: read `ci` again directly before `pr merge`, and
-merge when the pass still counts. Wait for pending checks with `pr checks
---wait`. A failed check
-is a defect: fix it and have the new head reviewed, or report it if the fix is
-outside the Task. When the change did not cause the failure, rerun the failed
-checks when the rules of section 3 allow it, and otherwise report it. Report
-`unavailable`, or `none` in a repository that runs
-checks on pull requests, and wait. Apply the same checks to an explicit merge.
-The CLI reports CI results but never refuses a merge because of them.
+Handle the entries of `merge_blockers` in this order, before a report and before
+a merge:
+
+1. **Pending.** While a check is pending or a run has not completed, wait with
+   `magi-squad pr checks --pr <PR> --wait 300 --json`, giving the shell command
+   a timeout longer than the wait, and repeat it while `summary` is `pending`.
+   When the configuration has `local_ci`, apply “Using a local CI run” (section
+   3) during this wait. Then read `status` again and act on its `next_action`
+   and `merge_blockers`, also when `head_changed` is true or the returned `head`
+   is not the approved head. That command does not wait once a check has failed:
+   when the failure is allowed, or cannot be fixed or rerun, read `status` again
+   every few minutes until nothing is pending. A `required_check` whose `result`
+   is `null` while a run has not completed belongs here too, because its job may
+   still start.
+2. **Failed.** A failed check is a defect. Fix it and have the new head reviewed,
+   or rerun it when the rules of section 3 allow it, and then go on with point 1.
+   When neither is possible, for example because the fix is outside the Task,
+   report it to the Developer and wait.
+3. **`required_check`, `ci_unavailable`, `ci_none`.** Report the entry, with its
+   `message`, to the Developer with exactly one recommended option, and wait. To
+   allow the merge anyway, the Developer says so, and you record a
+   `ci-exception` (section 7).
+4. **The other kinds.** Reply on the threads of `unaddressed_findings`; a
+   `merge_hold` needs the Developer's release, as above; `base_moved` is handled
+   as below; after `not_approved` or `not_open`, act on `next_action`.
+
+When `next_action` is `merge`, or the Developer instructs the merge, proceed
+without another confirmation once the points above leave no entry that blocks.
+Run `pr merge` with the options that `merge_blockers` names as `flag`, and with
+`--accept-local-ci` only while the local pass counts under “Using a local CI run”
+in section 3. A `flag` never replaces the Developer's instruction to merge. After
+a refusal, read `status` again and handle its entries.
 
 Run `magi-squad pr merge --as implementer --pr <PR>` from the primary
 checkout under the standing instruction or the Developer's later instruction.
@@ -1290,7 +1318,8 @@ left it open as a partial delivery (`closes_issue` in the `pr merge` or
 `pr cleanup` result), each issue whose labels the issue-closing rule changed
 and what changed, or that the repository documents no such rule, CI at the
 approved head, a local result that was used, for which checks, and on which
-operating system (section 3), the push run's result from that read (the merge
+operating system (section 3), each entry that a `ci-exception` covered, the
+push run's result from that read (the merge
 commit, the
 summary, and each check with its result), every rerun and its result (section
 3), every cleanup step, fast-forward
@@ -1418,7 +1447,8 @@ for one answer: a `continuation` or a `task-amendment` lifts the stop, after
 which `closing-pass` is refused, and a `task-amendment` ends a closing pass.
 After any of them, record the standing instruction again unless the Developer
 said otherwise or a hold applies. A standing instruction, a
-`task-approval`, and a `hold-release` never authorize continuation. Optional
+`task-approval`, a `hold-release`, and a `ci-exception` never authorize
+continuation. Optional
 findings alone do not justify stopping the loop.
 
 ## 10. Handoff identity

@@ -44,7 +44,7 @@ A request that makes the forge run failed jobs again at the same commit, without
 _Avoid_: retry, re-trigger
 
 **Early start**:
-A review that may begin while the head's checks are still pending, by the repository's setting or by the Developer's recorded permission for that head. The merge still waits for the checks or for an accepted local CI run.
+A review that may begin while the head's checks are still pending, by the repository's setting or by the Developer's recorded permission for that head. The merge still waits for the checks, for an accepted local CI run, or for the Developer's recorded permission to merge without them.
 _Avoid_: parallel review, optimistic review
 
 **Local CI run**:

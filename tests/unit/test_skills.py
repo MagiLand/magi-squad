@@ -264,13 +264,15 @@ class DecisionRecordSkillTests(unittest.TestCase):
             "Before launching again, record the Developer's continuation as "
             "exactly one decision, as the last paragraph of this section "
             "says.",
-            "`task-approval` and `hold-release` are records: like a standing "
-            "instruction, neither lifts a stop nor settles `needs_decision`.",
+            "`task-approval`, `hold-release`, and `ci-exception` are "
+            "records: like a standing instruction, none of them lifts a stop "
+            "or settles `needs_decision`.",
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, implementer)
         for kind in ("task-approval", "task-amendment", "continuation",
-                     "budget", "hold-release", "answer", "closing-pass"):
+                     "budget", "hold-release", "answer", "closing-pass",
+                     "ci-exception"):
             with self.subTest(kind=kind):
                 self.assertIn(f"- `{kind}`: ", implementer)
         for value in ("followed", "changed", "none"):
@@ -283,8 +285,9 @@ class DecisionRecordSkillTests(unittest.TestCase):
         self.assertIn(
             "Decisions whose `merge_directive` is `record` or `withdraw` are "
             "merge instructions, and decisions whose `kind` is "
-            "`task-approval` or `hold-release` are records; none of them is "
-            "a design decision, lifts a stop, or settles `needs_decision`.",
+            "`task-approval`, `hold-release`, or `ci-exception` are records; "
+            "none of them is a design decision, lifts a stop, or settles "
+            "`needs_decision`.",
             reviewer)
 
 
@@ -583,17 +586,17 @@ class CiResultSkillTests(unittest.TestCase):
             "keeps the summary `pending` unless a check failed",
             self.spec_reviewer)
 
-    def test_implementer_merges_only_a_passed_or_checkless_head(
+    def test_implementer_merges_only_without_a_blocking_entry(
         self,
     ) -> None:
         finishing = section(self.implementer, "## 8. Approval", "## 9.")
         self.assertIn(
-            "confirm in `status` or `pr checks` that `ci.summary` for the "
-            "approved head is `passed`, or `none` in a repository that runs "
-            "no checks on pull requests.", finishing)
+            "proceed without another confirmation once the points above "
+            "leave no entry that blocks.", finishing)
         self.assertIn(
-            "the approved head's CI summary is `passed`, or `none` in a "
-            "repository that runs no PR checks", self.spec_implementer)
+            "For `merge`, handle the entries of `merge_blockers` in `status "
+            "--json` in the order of §7.10, “CI before merging” (#272),",
+            self.spec_implementer)
         self.assertNotIn("The tool itself does not read or interpret CI",
                          self.implementer)
 
@@ -680,9 +683,8 @@ class CiResultSkillTests(unittest.TestCase):
                 self.assertIn(rule, rules)
         finishing = section(self.implementer, "## 8. Approval", "## 9.")
         self.assertIn(
-            "When the change did not cause the failure, rerun the failed "
-            "checks when the rules of section 3 allow it, and otherwise "
-            "report it.", finishing)
+            "Fix it and have the new head reviewed, or rerun it when the "
+            "rules of section 3 allow it,", finishing)
         self.assertIn("every rerun and its result (section 3)", finishing)
         # `gh` stays read-only in both skills.
         for skill in (self.implementer, self.reviewer):
@@ -1953,9 +1955,9 @@ class ClosingPassSkillTests(unittest.TestCase):
             "--recommendation <value>`",
         ), rule)
         self.assertIn(
-            "`answer`, or `closing-pass`, the last when the Developer "
-            "continues after a budget stop with a closing pass, with "
-            "`--budget` required (#197).",
+            "`answer`, `ci-exception`, or `closing-pass`, the last when the "
+            "Developer continues after a budget stop with a closing pass, "
+            "with `--budget` required (#197).",
             section(self.spec_implementer, "7. **Needs-human",
                     "8. **Approval"))
 
@@ -2656,9 +2658,10 @@ class FindingDecisionStopSkillTests(unittest.TestCase):
         decisions = section(self.implementer, "## 7. Human decisions",
                             "## 8.")
         self.assert_in_order((
-            "`task-approval` and `hold-release` are records: like a standing "
-            "instruction, neither lifts a stop nor settles `needs_decision`. "
-            "A decision on a finding lifts no stop either (section 9).",
+            "`task-approval`, `hold-release`, and `ci-exception` are "
+            "records: like a standing instruction, none of them lifts a stop "
+            "or settles `needs_decision`. A decision on a finding lifts no "
+            "stop either (section 9).",
             "Do not invent a decision or extend the review budget yourself, "
             "with one exception: `budget extend` while `next_action` is "
             "`checkpoint` (section 5).",
@@ -2666,8 +2669,9 @@ class FindingDecisionStopSkillTests(unittest.TestCase):
 
     def test_rule_9_states_the_five_points(self) -> None:
         self.assert_in_order((
-            "Neither standing line, `task-approval`, nor `hold-release` lifts "
-            "a stop. Nor does a decision on a finding (#214).",
+            "Neither standing line, `task-approval`, `hold-release`, nor "
+            "`ci-exception` lifts a stop. Nor does a decision on a finding "
+            "(#214).",
             "and never two of them for one answer, because a `continuation` "
             "or a `task-amendment` lifts the stop, `closing-pass` is then "
             "refused, and a `task-amendment` ends a closing pass.",
@@ -3360,8 +3364,7 @@ class ReaderSkillTests(unittest.TestCase):
         self.assert_each((
             "Supply `--standards`, `--spec`, and `--evidence` with the two "
             "axes and, in Evidence, the commands you ran, the reader lines "
-            "below, the line `Local CI:` when section 5 asks for it, and the "
-            "line `Required before merge:` when the rules below ask for it;",
+            "below, and what the rules below ask for about checks;",
             "On every pass, Evidence holds these reader lines (section 5): - "
             "One line that says whether the failure-kinds reader ran: "
             "`Failure-kinds reader: run, <conditions>.` or `Failure-kinds "
@@ -3554,11 +3557,8 @@ class ReaderSkillTests(unittest.TestCase):
         self.assertIn(
             "`## Evidence` lists the commands the Reviewer ran and holds the "
             "lines on its readers and their items that §12.3 rule 7 sets out "
-            "(#195), in an early start the line `Required before merge:` of "
-            "the same rule (#235), and, when the configuration has "
-            "`local_ci`, the line `Local CI:` of the same rule, beside which "
-            "a local pass at the head also calls for the line `Required "
-            "before merge:` (#236).",
+            "(#195), and what that rule asks for about checks that have not "
+            "passed (#235, #236).",
             section(self.spec, "### 7.3 Formal review", "### 7.4"))
         invocation = section(
             self.spec, "### 12.4 Invoking the installed `code-review` skill",
@@ -4036,62 +4036,39 @@ class EarlyStartSkillTests(unittest.TestCase):
     def test_an_approval_is_ready_to_merge_only_with_its_checks(self) -> None:
         finishing = section(self.implementer, "## 8. Approval", "## 9.")
         self.assert_each((
-            "When `next_action` is `approved`, read `ci.summary` for the "
-            "approved head before you report the approval, also when no "
-            "review was an early start. When it is `passed`, or `none` in a "
-            "repository that runs no checks on pull requests, send “approved "
-            "at `<full-sha>`, ready to merge”, listing every optional "
-            "finding",
-            "When a local pass already counts under “Using a local CI run” "
-            "in section 3, send “approved at `<full-sha>`, ready to merge” "
-            "as well, with the same lists, and name the local result. "
-            "Otherwise, with any other `ci.summary`, do not call the "
-            "approved PR ready "
-            "to merge, and give the same lists in the report: - `pending`: "
-            "send “approved at `<full-sha>`, checks still pending” at once. "
-            "Then wait with `magi-squad pr checks --pr <PR> --wait 300 "
-            "--json`, giving the shell command a timeout longer than the "
-            "wait, repeat it while `summary` is `pending`, and act on the new "
-            "summary as this section says for `approved`. After each run, "
-            "when `head_changed` is true or the returned `head` is not the "
-            "approved head, re-read `status` and act on its `next_action` "
-            "instead. Carry out a Developer instruction to merge that arrives "
-            "in between under the next paragraph. When the configuration "
-            "has `local_ci`, apply “Using a local CI run” (section 3) during "
-            "this wait. Once a local pass counts there, send “approved at "
-            "`<full-sha>`, ready to merge” with the same lists, and name the "
-            "local result. - `failed`: rerun the "
-            "failed checks when the rules of section 3 allow it, and then go "
-            "on as for `pending`. A fix within the Task is a new commit, "
-            "whose head is reviewed. When neither is possible, report the "
-            "approval together with the failed check and wait for the "
-            "Developer. - `unavailable`, or `none` in a repository that runs "
-            "checks on pull requests: report the approval together with that "
-            "limitation and any `reason`, and wait for the Developer. When "
-            "`next_action` is `merge`, proceed without another confirmation.",
-            "Apply the same checks to an explicit merge.",
+            "When `next_action` is `approved`, read `merge_blockers` in "
+            "`status --json` before you report the approval, also when no "
+            "review was an early start.",
+            "Name in that report each entry that a `ci-exception` covers, "
+            "and the local result when a `flag` rests on it. In every other "
+            "case do not call the approved PR ready to merge, and give the "
+            "same lists in the report: - While a check is pending or a "
+            "workflow run has not completed (`ci_check` with the `result` "
+            "`pending`, or `ci_run`), send “approved at `<full-sha>`, checks "
+            "still pending” at once, and go on with point 1 below. Carry out "
+            "a Developer instruction to merge that arrives in between as for "
+            "`merge`. - Otherwise name each entry that blocks, and go on "
+            "with the points below.",
+            "When `next_action` is `merge`, or the Developer instructs the "
+            "merge, proceed without another confirmation once the points "
+            "above leave no entry that blocks.",
         ), finishing)
         self.assertIn(
             "Before that report, after every approval, the Implementer reads "
-            "`ci.summary` for the approved head (#235): on `passed`, or "
-            "`none` in a repository that runs no PR checks, it reports "
-            "“approved at `<full-sha>`, ready to merge”; on `pending`, "
-            "unless a local pass already counts under rule 3 (#236), it "
-            "reports “approved at `<full-sha>`, checks still pending” at "
-            "once, with the same lists, waits with `pr checks --wait 300`, "
-            "repeated while `summary` is `pending`, and acts on the new "
-            "summary under this rule, or, when `head_changed` is true or the "
-            "returned `head` is not the approved head, re-reads `status` and "
-            "acts on its next action instead, while a Developer instruction "
-            "to merge that arrives in between is carried out as for `merge`; "
-            "on `failed` it reruns the failed checks when rule 3's rerun "
-            "rules allow it and then goes on as for `pending`, a fix within "
-            "the Task is a new commit whose head is reviewed, and when "
-            "neither is possible it reports the approval together with the "
-            "failed check, does not call it ready to merge, and waits; on "
-            "`unavailable`, or `none` in a repository that runs PR checks, it "
-            "reports the approval together with that limitation and any "
-            "`reason`, does not call it ready to merge, and waits.",
+            "`merge_blockers` for the approved head (#235, #272). When each "
+            "entry has a `flag`, is a `merge_hold`, or is `base_moved`, it "
+            "reports “approved at `<full-sha>`, ready to merge”; a flag "
+            "`--accept-local-ci` counts here only while the local pass "
+            "counts under rule 3 (#236). While something is pending, a check "
+            "or a workflow run, it reports “approved at `<full-sha>`, checks "
+            "still pending” at once, with the same lists, waits with `pr "
+            "checks --wait 300`, repeated while `summary` is `pending`, and "
+            "then reads `status` and acts on it under this rule, also when "
+            "`head_changed` is true or the returned `head` is not the "
+            "approved head, while a Developer instruction to merge that "
+            "arrives in between is carried out as for `merge`. Otherwise it "
+            "names each entry that blocks, does not call the PR ready to "
+            "merge, and handles the entries as for `merge`.",
             section(self.rules, "8. **Approval and merge",
                     "**Review before merge"))
 
@@ -4127,9 +4104,9 @@ class EarlyStartSkillTests(unittest.TestCase):
             "**A test you cannot run.** It may rest on a pending or exempted "
             "check only after you read the workflow definition at `head` and "
             "confirm that the job runs that test. Judge a test that no check "
-            "runs as above. Name every pending and exempted check, and every "
-            "run still in `unfinished_runs`, in the `Required before merge:` "
-            "line of Evidence (section 7).",
+            "runs as above. Name every pending and exempted check with "
+            "`--required-check`, and every run still in `unfinished_runs` in "
+            "the text of Evidence (section 7).",
         ), review)
         # The default rules stand before the early start that changes them,
         # and point to it.
@@ -4144,60 +4121,66 @@ class EarlyStartSkillTests(unittest.TestCase):
             "**Early start (#235).** A review is an early start in the two "
             "cases of §12.2 rule 3, which the Reviewer reads from "
             "`review_start` and `general_decisions` in `status --json`. The "
-            "CI rules above then change in three points and otherwise stay as "
-            "they are, also for a summary of `none` or `unavailable`. "
+            "CI rules above then change in three points and otherwise stay "
+            "as they are, also for a summary of `none` or `unavailable`. "
             "*Pending:* once the review is otherwise ready, the Reviewer "
             "reads the checks again without waiting; a check that is still "
             "pending, or a run still in `unfinished_runs`, is no finding, "
             "whatever asks for its result: an acceptance criterion, "
             "repository guidance, or the rule on evidence that the "
-            "Implementer can supply. *Failed:* a failed check is exempted, so "
-            "that it is no finding and does not prevent approval, when the "
-            "end of its job's log, or the forge's own record of the job, "
+            "Implementer can supply. *Failed:* a failed check is exempted, "
+            "so that it is no finding and does not prevent approval, when "
+            "the end of its job's log, or the forge's own record of the job, "
             "shows that the change did not cause the failure, with the "
             "examples of rerun rule 3 (§12.2 rule 3); every other failed "
-            "check prevents approval as above: one that the change caused, an "
-            "unclear one, and one that a person cancelled or may have "
+            "check prevents approval as above: one that the change caused, "
+            "an unclear one, and one that a person cancelled or may have "
             "cancelled, which the Implementer may not rerun; this evidence "
-            "does not decide that a check failed, which comes from `ci`, loop "
-            "state (§10.4), but which of these rules applies. *A test the "
-            "Reviewer cannot run:* it may rest on a pending or exempted check "
-            "only after the Reviewer reads the workflow definition at the "
-            "pinned head and confirms that the job runs that test; a test "
-            "that no check runs is judged as above. Evidence names every "
-            "pending and exempted check, and every run still in "
-            "`unfinished_runs`, in the line `Required before merge:` (rule "
-            "7).",
+            "does not decide that a check failed, which comes from `ci`, "
+            "loop state (§10.4), but which of these rules applies. *A test "
+            "the Reviewer cannot run:* it may rest on a pending or exempted "
+            "check only after the Reviewer reads the workflow definition at "
+            "the pinned head and confirms that the job runs that test; a "
+            "test that no check runs is judged as above. The Reviewer names "
+            "every pending and exempted check with `--required-check`, and "
+            "every run still in `unfinished_runs` in the text of Evidence "
+            "(rule 7, #272).",
             "and a failed check still prevents approval, except one that the "
             "rules for an early start above exempt (#235).",
         ), rule)
 
     def test_evidence_names_what_the_merge_waits_for(self) -> None:
         self.assert_each((
-            "In an early start (section 5), Evidence also holds one line that "
-            "begins `Required before merge:`. It names each check that is "
-            "pending or exempted, and each run still in `unfinished_runs` by "
-            "its `id`, what asks for its result (the criterion or the "
-            "guidance, when one does), and, for an exempted failure, what "
-            "shows that the change did not cause it. When there is no such "
-            "check or run, the line says `none`. An approving review with "
-            "such a check or run says in its summary that the checks and runs "
-            "named in Evidence must pass before the merge.",
+            "The text of Evidence says what the option cannot: each job that "
+            "you rely on and whose name you cannot tell, the `id` of each "
+            "run still in `unfinished_runs`, what asks for each result (the "
+            "criterion or the guidance, when one does), and, for an exempted "
+            "failure, what shows that the change did not cause it. The CLI "
+            "writes the lines that begin `Required before merge:` and `Local "
+            "CI:` itself, and refuses an Evidence file that has one, so "
+            "begin no line with these words. An approving review with such a "
+            "check or run says in its summary that the checks and runs named "
+            "in Evidence must pass before the merge.",
             "no `failed` check at `head` (section 5), except one that "
             "section 5 exempts in an early start.",
         ), section(self.reviewer, "## 7. Publish", "## 8."))
         self.assertIn(
-            "**Required before merge (#235).** In an early start (rule 5) `## "
-            "Evidence` also holds one line that begins `Required before "
-            "merge:`. It names each check that is pending or exempted, and "
-            "each run still in `unfinished_runs` by its `id`, what asks for "
-            "its result (the criterion or the guidance, when one does), and, "
-            "for an exempted failure, what shows that the change did not "
-            "cause it; when there is no such check or run, the line says "
-            "`none`. An approving review with such a check or run says in its "
-            "summary that the checks and runs named in Evidence must pass "
-            "before the merge. Approval requires no failed check at `head`, "
-            "except one that rule 5 exempts in an early start.",
+            "**Required before merge (#235, #272).** In an early start (rule "
+            "5) the Reviewer passes `--required-check <name>` to `review "
+            "post` once for each check that is pending or exempted, and once "
+            "for each job that it relies on and that has no check yet, when "
+            "it can tell the name that the forge will show; the CLI writes "
+            "the names into the line `Required before merge:` (§7.3), and "
+            "`pr merge` refuses until each of these checks has passed "
+            "(§7.10). The text of `## Evidence` says what the option cannot: "
+            "each job whose name the Reviewer cannot tell, each run still in "
+            "`unfinished_runs` by its `id`, what asks for each result (the "
+            "criterion or the guidance, when one does), and, for an exempted "
+            "failure, what shows that the change did not cause it. An "
+            "approving review with such a check or run says in its summary "
+            "that the checks and runs named in Evidence must pass before the "
+            "merge. Approval requires no failed check at `head`, except one "
+            "that rule 5 exempts in an early start.",
             section(self.review_rules, "7. **Publish", "8. **Hand off"))
 
     def test_the_documents_state_the_setting(self) -> None:
@@ -4207,25 +4190,15 @@ class EarlyStartSkillTests(unittest.TestCase):
             section(self.spec, "### 7.9 Derived state", "### 7.10"))
         approval = section(self.spec, "### 7.10 Approval validity", "## 8.")
         self.assert_each((
-            "That report requires that `ci.summary` for the approved head is "
-            "`passed`, or `none` in a repository that runs no PR checks, also "
-            "when no review was an early start (#235). The one exception is a "
-            "local pass that counts (“Local CI run” below, #236): the report "
-            "then says “ready to merge” and names the local result. While the "
-            "summary is "
-            "`pending`, the Implementer sends “approved at `<full-sha>`, "
-            "checks still pending” at once, with the same lists, waits with "
-            "`pr checks --wait`, and acts on the new summary in the same way; "
-            "a merge instruction that arrives in between is carried out only "
-            "once the checks passed, as “CI before merging” says. On `failed` "
-            "it reruns the failed checks when the rerun rules below allow it "
-            "and goes on as for `pending`; a fix within the Task is a new "
-            "commit, whose head is reviewed; when neither is possible, it "
-            "reports the approval together with the failed check. On "
-            "`unavailable`, or `none` in a repository that runs PR checks, it "
-            "reports the approval together with that limitation and any "
-            "`reason`. In these last two reports it does not call the PR "
-            "ready to merge, and it waits for the Developer.",
+            "That report requires that each entry of `merge_blockers` (§7.9) "
+            "has a `flag`, is a `merge_hold`, or is `base_moved`, also when "
+            "no review was an early start (#235, #272); a flag "
+            "`--accept-local-ci` counts only while the local pass counts "
+            "(“Local CI run” below, #236), and the report then names the "
+            "local result. While a check is pending or a workflow run has "
+            "not completed, and no such flag covers it, the Implementer "
+            "sends “approved at `<full-sha>`, checks still pending” at once, "
+            "with the same lists,",
             "That is the rule for every review that is not an early start. "
             "**An early start (#235)** is a review that may begin while the "
             "head's checks are still pending, in exactly two cases: "
@@ -4245,10 +4218,10 @@ class EarlyStartSkillTests(unittest.TestCase):
             "checks after an early start as after any other review.",
             "For the Reviewer a failed check prevents approval, except in an "
             "early start one whose failure the change is shown not to have "
-            "caused, and a passed one never replaces review (§12.3). A "
-            "repository that wants the CI result enforced SHOULD use the "
-            "forge's own required checks, because no command of the tool "
-            "refuses a merge for it (#235).",
+            "caused, and a passed one never replaces review (§12.3). A check "
+            "can still change between the read of `pr merge` and the merge, "
+            "and a merge made on the forge itself reads none of this; only "
+            "the forge's own required checks close those gaps.",
         ), approval)
         fields = section(self.spec, "## 9. Configuration", "## 10.")
         self.assertIn("| `review_start` (#235) | string | absent |", fields)
@@ -4268,7 +4241,8 @@ class EarlyStartSkillTests(unittest.TestCase):
         self.assert_each((
             "add `\"review_start\": \"checks_not_failed\"` to "
             "`.agent-squad/config.json` by hand;",
-            "make the checks required on the forge.",
+            "`pr merge` refuses until the checks have passed at the approved "
+            "commit.",
             "By default it waits before each review request for the head's "
             "checks",
             "it reports “approved, checks still pending” at once, and “ready "
@@ -4281,7 +4255,8 @@ class EarlyStartSkillTests(unittest.TestCase):
             "\n**Early start**:\nA review that may begin while the head's "
             "checks are still pending, by the repository's setting or by the "
             "Developer's recorded permission for that head. The merge still "
-            "waits for the checks or for an accepted local CI run.\n"
+            "waits for the checks, for an accepted local CI run, or for the "
+            "Developer's recorded permission to merge without them.\n"
             "_Avoid_: parallel review, optimistic review\n",
             (PROJECT_ROOT / "GLOSSARY.md").read_text())
 
@@ -4401,11 +4376,9 @@ class LocalCISkillTests(unittest.TestCase):
             "a local run may stand in for checks that are still pending.",
             section(self.implementer, "## 3. Request review", "### Starting"))
         self.assertIn(
-            "that `ci.summary` for the approved head is `passed`, or `none` "
-            "in a repository that runs no checks on pull requests. The one "
-            "exception is a local pass that counts under “Using a local CI "
-            "run” in section 3: read `ci` again directly before `pr merge`, "
-            "and merge when the pass still counts.",
+            "Run `pr merge` with the options that `merge_blockers` names as "
+            "`flag`, and with `--accept-local-ci` only while the local pass "
+            "counts under “Using a local CI run” in section 3.",
             section(self.implementer, "## 8. Approval", "## 9."))
 
     def test_the_implementer_acts_on_every_end_of_the_command(self) -> None:
@@ -4477,15 +4450,15 @@ class LocalCISkillTests(unittest.TestCase):
         ), section(self.rules, "3. **Request a review",
                    "4. **Asynchronous handoff"))
         self.assert_each((
-            "the one exception being a local pass that counts under rule 3, "
-            "for which the Implementer reads `ci` again directly before `pr "
-            "merge` and merges when the pass still counts (#236),",
+            "and with `--accept-local-ci` only while the local pass counts "
+            "under rule 3 (#236).",
             "when a local pass counts there, at the approval or later, it "
             "reports “approved at "
             "`<full-sha>`, ready to merge”, with the same lists, and names "
             "the local result (#236).",
             "It says when a local result was used before the merge, for "
-            "which checks, and on which operating system (#236).",
+            "which checks, and on which operating system (#236), and names "
+            "each entry that a `ci-exception` covered (#272).",
         ), section(self.rules, "8. **Approval and merge",
                    "**Review before merge"))
 
@@ -4494,27 +4467,27 @@ class LocalCISkillTests(unittest.TestCase):
         self.assert_each((
             "**A local CI run.** This part applies only when `local_ci` in "
             "`status --json` is not `null`.",
-            "write one line in Evidence: `Local CI: accepted, <reason>` or "
-            "`Local CI: not accepted, <reason>`. Write `accepted` only when "
-            "all of these hold: - The line `Local CI:` under `Validation "
-            "performed` in the report says `acceptable`. - You agree with "
-            "it: no result depends on the operating system, the processor, "
-            "the services, or the settings of the forge's runner. - You have "
-            "read the script at `head`, also when no local result exists "
-            "yet, and it covers what the pending checks test, as far as the "
-            "change can affect it. - When a local pass exists at `head`: the "
-            "full log in the PR's scratch directory (`paths.scratch`) has "
-            "the SHA-256 that the comment gives. Read the comment, which "
-            "also names the log, with `magi-squad forge get --as reviewer "
-            "issues/comments/<id>`.",
-            "In every other case write `not accepted`. A disagreement about "
-            "this line is never a finding. Whenever `local_ci` is not "
-            "`null`, whichever of the two lines you write, the CI rules "
-            "above change in these points, and otherwise stay as they are:",
+            "give the answer to `review post` as `--local-ci \"accepted, "
+            "<reason>\"` or `--local-ci \"not accepted, <reason>\"`. Give "
+            "`accepted` only when all of these hold: - The line `Local CI:` "
+            "under `Validation performed` in the report says `acceptable`. - "
+            "You agree with it: no result depends on the operating system, "
+            "the processor, the services, or the settings of the forge's "
+            "runner. - You have read the script at `head`, also when no "
+            "local result exists yet, and it covers what the pending checks "
+            "test, as far as the change can affect it. - When a local pass "
+            "exists at `head`: the full log in the PR's scratch directory "
+            "(`paths.scratch`) has the SHA-256 that the comment gives. Read "
+            "the comment, which also names the log, with `magi-squad forge "
+            "get --as reviewer issues/comments/<id>`.",
+            "In every other case give `not accepted`. A disagreement about "
+            "this answer is never a finding. Whenever `local_ci` is not "
+            "`null`, whichever answer you give, the CI rules above change in "
+            "these points, and otherwise stay as they are:",
             "When a local pass exists at `head`, treat a pending check as in "
             "an early start, also when this review is not one: do not wait "
-            "the 540 seconds, the check is no finding, and the `Required "
-            "before merge:` line of Evidence names it (section 7).",
+            "the 540 seconds, the check is no finding, and "
+            "`--required-check` names it (section 7).",
             "**A test you cannot run** may rest on an accepted local pass "
             "when the script runs that test. Evidence then names the "
             "comment, the script, and the operating system.",
@@ -4527,17 +4500,17 @@ class LocalCISkillTests(unittest.TestCase):
             "forge account is not CI evidence;",
         ), review)
         self.assertIn(
-            "With `Local CI: accepted`, that line says of each pending check "
-            "that it must pass or be covered by a local pass, and the "
-            "summary of an approving review says the same. With `not "
-            "accepted`, both stay as the paragraph above has them.",
+            "With an accepted local run, the text of Evidence says of each "
+            "pending check that it must pass or be covered by a local pass, "
+            "and the summary of an approving review says the same. With `not "
+            "accepted`, both stay as the paragraphs above have them.",
             section(self.reviewer, "## 7. Publish", "## 8."))
 
     def test_the_specification_states_the_reviewers_rules(self) -> None:
         self.assert_each((
             "**Local CI run (#236).** This part applies only when `local_ci` "
             "in `status --json` is not `null`.",
-            "It writes `accepted` only when all of these hold: the report's "
+            "It gives `accepted` only when all of these hold: the report's "
             "line `Local CI:` says `acceptable`; the Reviewer agrees, "
             "because no result depends on the operating system, the "
             "processor, the services, or the settings of the forge's runner; "
@@ -4547,13 +4520,12 @@ class LocalCISkillTests(unittest.TestCase):
             "the change can affect it; and, when a local result `passed` "
             "exists at `head`, the full log in the per-PR scratch directory "
             "has the SHA-256 that the comment gives. In every other case it "
-            "writes `not accepted`, and a disagreement about this line is "
+            "gives `not accepted`, and a disagreement about this answer is "
             "never a finding.",
             "*Pending checks:* when a local pass exists at `head`, the "
             "Reviewer treats a pending check as in an early start, also when "
             "the review is not one: it does not wait, the check is no "
-            "finding, and the line `Required before merge:` names it (rule "
-            "7).",
+            "finding, and `--required-check` names it (rule 7).",
             "*A test the Reviewer cannot run* may rest on an accepted local "
             "pass when the script runs that test, and Evidence then names "
             "the comment, the script, and the operating system.",
@@ -4565,9 +4537,9 @@ class LocalCISkillTests(unittest.TestCase):
         ), section(self.review_rules, "5. **Two-axis review",
                    "6. **Severity"))
         self.assertIn(
-            "With `Local CI: accepted`, that line says of each pending check "
-            "that it must pass or be covered by a local pass, and the "
-            "summary of an approving review says the same; with `not "
+            "With an accepted local run, the text of Evidence says of each "
+            "pending check that it must pass or be covered by a local pass, "
+            "and the summary of an approving review says the same; with `not "
             "accepted`, both stay as the paragraph above has them.",
             section(self.review_rules, "7. **Publish", "8. **Hand off"))
 
@@ -4596,12 +4568,12 @@ class LocalCISkillTests(unittest.TestCase):
                 "`local_ci` is `null` when the configuration has no such "
                 "object (§9).",)),
             ("### 7.10 Approval validity", "## 8.", (
-                "Before `pr merge`, the approved head's summary MUST be "
-                "`passed`, or `none` in a repository that runs no PR checks; "
-                "the one exception is a local pass that counts",
+                "`pr merge` accepts it with `--accept-local-ci`, and only "
+                "for an entry whose `flag` names that option (§7.9):",
                 "a check that fails on the forge before the merge wins over "
                 "a local pass.",
-                "`pr merge` reads neither `ci` nor a local result,",)),
+                "A failed or skipped check never gets it, and while one "
+                "check has failed no local pass counts,",)),
             ("## 9. Configuration", "## 10.", (
                 "| `local_ci` (#236) | object | absent |",)),
             ("### 10.2 Command table", "### 10.3", tuple(
@@ -4648,8 +4620,8 @@ class LocalCISkillTests(unittest.TestCase):
             "With `local_ci` set, an accepted local pass may stand in for "
             "checks that no runner has taken, before a review and before the "
             "merge.",
-            "checks CI at the approved head, or an accepted local pass where "
-            "`local_ci` is set,",
+            "`--accept-local-ci` uses an accepted local pass for checks that "
+            "no runner has taken.",
             "for `pr local-ci`, `not yet:` means that no check has waited "
             "long enough,",
             "| `pr local-ci` |",
@@ -6471,8 +6443,8 @@ class LastingEffectSkillTests(unittest.TestCase):
              LASTING_SECTION_7,
              "When the Developer changes the Task (at a stop,"),
             ("## 8. Approval", "## 9. Manual",
-             "When `next_action` is `approved`, read `ci.summary`",
-             LASTING_SECTION_8, "When a local pass already counts under"),
+             "When `next_action` is `approved`, read `merge_blockers`",
+             LASTING_SECTION_8, "Name in that report each entry that a"),
             ("## 9. Manual", "## 10. Handoff",
              "At a stop with `reason=budget`, record the decision that",
              LASTING_SECTION_9,
