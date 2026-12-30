@@ -370,6 +370,7 @@ class StartedIssue:
     issue: int
     name: str
     path: Path
+    branch: str
     identity: tuple[int, int, int]
 
 
@@ -454,7 +455,7 @@ def start_issue(
     try:
         written = linked_record(repository, path)
         started = StartedIssue(
-            issue, name, path, checkout_identity(written))
+            issue, name, path, branch, checkout_identity(written))
         with ownership_lock(written):
             if entry_remains(written):
                 raise MagiSquadError("another command has written one")
@@ -516,7 +517,8 @@ def assigned_record(
         name, branch, None)
     if not same or "start_comment" not in owner:
         return None
-    return StartedIssue(issue, name, path, identity), owner["start_comment"]
+    return (StartedIssue(issue, name, path, branch, identity),
+            owner["start_comment"])
 
 
 def finish_start(
@@ -581,14 +583,16 @@ def note_start(
     issue = started.issue
     record = linked_record(repository, started.path)
     with ownership_lock(record):
-        if checkout_identity(record) != started.identity:
+        # Before the record, which another worktree may not have yet.
+        same = checkout_identity(record) == started.identity
+        owner = read_implementation(repository, record) if same else None
+        if owner is None or owner["branch"] != started.branch:
             raise StartReplacedError(
                 f"issue #{issue} was given up and started again meanwhile;"
                 f" the posted START comment {comment} does not count, and the"
                 " new start was left as it is: only issue reassign changes"
                 " its owner"
             )
-        owner = read_implementation(repository, record)
         if owner.get("implementer") != started.name or (
             "start_comment" not in owner
         ):

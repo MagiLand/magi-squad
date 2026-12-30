@@ -605,11 +605,12 @@ class RefusalTests(AssignmentFixture, unittest.TestCase):
                 self.assertEqual(self.prompts(calls), [])
 
     def test_the_command_of_the_error_can_be_run(self) -> None:
-        """Also when the file's name begins with a dash (REV-8 of PR #277)."""
-        (self.f.repo / "-quote it.md").write_text(WORDS)
+        """Also when the file's name begins with a dash (REV-8 of PR #277).
+        With a space in it, argparse would take the name apart as well."""
+        (self.f.repo / "-it's.md").write_text(WORDS)
         self.f.herdr_settings(refused_lines=[line(1)])
         error = self.start(
-            1, "--to", ALFA, "--merge", "approved", "--body=-quote it.md",
+            1, "--to", ALFA, "--merge", "approved", "--body=-it's.md",
             expected=3)["error"]
         self.f.herdr_settings(refused_lines=[])
         command = shlex.split(error.partition(" finishes it: ")[2])
