@@ -476,10 +476,11 @@ file in its place. Nothing brings the old content back, and
 issue worktree. Whenever you merge the base branch, here and in section 8, make
 the merge in a temporary worktree, which holds no local files, and fast-forward
 the issue worktree to the result. `<merge-dir>` is
-`<scratch_root>/issue-<N>/merge`, as an absolute path. Use only a worktree there
-that these steps made. When one is left from an attempt that was broken off,
-first remove it as “Before you remove it” below says, with `git worktree remove
---force <merge-dir>`.
+`<scratch_root>/issue-<N>/merge`, as an absolute path. When a detached worktree
+of these steps is left there from an attempt that was broken off, first remove
+it as “Before you remove it” below says, with `git worktree remove --force
+<merge-dir>`. When anything else is at that path, such as a folder, a link, or a
+worktree on a branch, leave it, report it to the Developer, and wait.
 
 1. In the issue worktree, with your changes committed and the base branch
    fetched, run `git worktree add --detach <merge-dir> HEAD`.
@@ -500,8 +501,11 @@ with it, a locked one and its unsaved files included, and does not say so. So
 directly before each of the two removals, run both of these checks:
 
 - `find <merge-dir> -mindepth 2 -name .git` prints nothing and exits 0;
-- `git worktree list --porcelain` names no path below `<merge-dir>`, in any
-  spelling.
+- no path that `git worktree list --porcelain` names lies inside `<merge-dir>`.
+  It lies inside when one of its parent folders is the same folder as
+  `<merge-dir>`, for the path as listed or as `realpath` resolves it. Compare
+  the folders with `test <a> -ef <b>`, not by their spelling. A path that you
+  cannot compare counts as inside; one whose folder is gone does not.
 
 When a check finds something or fails, or you cannot tell, remove nothing:
 report the paths to the Developer, and wait.

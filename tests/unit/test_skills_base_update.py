@@ -36,10 +36,12 @@ SKILL = {
         "the issue worktree to the result.",
         # REV-12 of PR #282: Git deletes a checkout inside a worktree with it.
         "`<merge-dir>` is `<scratch_root>/issue-<N>/merge`, as an absolute "
-        "path. Use only a worktree there that these steps made. When one is "
-        "left from an attempt that was broken off, first remove it as "
-        "“Before you remove it” below says, with `git worktree remove "
-        "--force <merge-dir>`.",
+        "path. When a detached worktree of these steps is left there from an "
+        "attempt that was broken off, first remove it as “Before you remove "
+        "it” below says, with `git worktree remove --force <merge-dir>`. "
+        "When anything else is at that path, such as a folder, a link, or a "
+        "worktree on a branch, leave it, report it to the Developer, and "
+        "wait.",
         "1. In the issue worktree, with your changes committed and the base "
         "branch fetched, run `git worktree add --detach <merge-dir> HEAD`. "
         "2. In `<merge-dir>`, run `git merge --no-edit "
@@ -55,10 +57,14 @@ SKILL = {
         "refuses, do not force it: report that and wait.",
         "So directly before each of the two removals, run both of these "
         "checks: - `find <merge-dir> -mindepth 2 -name .git` prints nothing "
-        "and exits 0; - `git worktree list --porcelain` names no path below "
-        "`<merge-dir>`, in any spelling. When a check finds something or "
-        "fails, or you cannot tell, remove nothing: report the paths to the "
-        "Developer, and wait.",
+        "and exits 0; - no path that `git worktree list --porcelain` names "
+        "lies inside `<merge-dir>`. It lies inside when one of its parent "
+        "folders is the same folder as `<merge-dir>`, for the path as listed "
+        "or as `realpath` resolves it. Compare the folders with `test <a> "
+        "-ef <b>`, not by their spelling. A path that you cannot compare "
+        "counts as inside; one whose folder is gone does not. When a check "
+        "finds something or fails, or you cannot tell, remove nothing: "
+        "report the paths to the Developer, and wait.",
         "4. The head is no base update of an approved commit: "
         "`approval.base_updates` in `status --json` is empty. No local pass "
         "counts at a base update (section 8).",
@@ -222,6 +228,14 @@ SPEC = (
     ("3. **Request a review", "4. **Asynchronous handoff",
      "it makes the merge in a temporary detached worktree, "
      "`<scratch_root>/issue-<N>/merge`, which holds no local files,"),
+    ("3. **Request a review", "4. **Asynchronous handoff",
+     "It removes a detached one that these steps left in a broken-off "
+     "attempt with `--force`, before it makes a new one; anything else at "
+     "that path it leaves, reports, and waits."),
+    ("3. **Request a review", "4. **Asynchronous handoff",
+     "`find <merge-dir> -mindepth 2 -name .git`, where `<merge-dir>` is the "
+     "temporary worktree, must print nothing and exit 0, and no path that "
+     "`git worktree list --porcelain` names may lie inside it."),
     ("3. **Request a review", "4. **Asynchronous handoff",
      "When a check finds something or fails, or the Implementer cannot "
      "tell, it removes nothing, reports the paths, and waits."),
