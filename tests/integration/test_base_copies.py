@@ -758,6 +758,10 @@ class LaunchContract:
         expected["status"]["budget"].update(
             extension_step=shape(3),
             automatic_extension_available=shape(True))
+        # #250 added three keys to the approval.
+        expected["status"]["approval"].update(
+            reviewed_head=shape(None), base_updates=shape([]),
+            not_carried=shape(None))
         for name, args in (("launch", ("reviewer", "launch")),
                            ("status", ("status",))):
             result = f.run([sys.executable, "-m", "magi_squad", *args,

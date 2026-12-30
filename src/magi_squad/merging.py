@@ -1277,7 +1277,9 @@ def merge_pr(
         "merge_answer": None,
         "cleanup_command": None,
         "merged_outside_pr_merge": False,
-        "approved_head": approved_head(state),
+        # The gate has accepted this head: the reviewed one, or a base
+        # update of it (#250).
+        "approved_head": target["head"],
         "merged_head": None,
         "forge_head": snapshot.pr.head,
         "forge_head_branch": snapshot.pr.head_branch,
@@ -1322,14 +1324,6 @@ def merge_pr(
         merge_answer=merged.get("answer"),
     )
     return complete_merge(repository, forge, record, merged["sha"], result)
-
-
-def approved_head(state: dict) -> str | None:
-    """The full head SHA the latest tagged approving review names (#175)."""
-    return next((
-        review["head"] for review in reversed(state["reviews"])
-        if review["verdict"] == "approved"
-    ), None)
 
 
 def cleanup_pr(repository: Repository, forge: Forge, pr: int) -> dict:

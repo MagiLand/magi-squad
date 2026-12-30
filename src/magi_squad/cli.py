@@ -794,7 +794,18 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             ]
             if deferred:
                 print("Deferred findings: " + ", ".join(deferred))
-            if result["approval"]["approved"]:
+            approval = result["approval"]
+            if approval["base_updates"]:
+                count = len(approval["base_updates"])
+                print(
+                    "Approval carried over from the reviewed commit"
+                    f' {approval["reviewed_head"]} through {count} base'
+                    f' update{"s" * (count != 1)}.'
+                )
+            if approval["not_carried"]:
+                print("Approval not carried over: "
+                      + one_line(approval["not_carried"]))
+            if approval["approved"]:
                 for entry in result["merge_blockers"]:
                     print(
                         "Merge blocker: " + one_line(entry["message"])

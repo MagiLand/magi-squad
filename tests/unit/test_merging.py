@@ -31,8 +31,8 @@ class MergeRulesTests(unittest.TestCase):
         self.state = {
             "approval": {"reasons": [], "approved": True},
             "pr": {"state": "open", "merged": False},
-            "target": {"base_tip": A},
-            "reviews": [{"base": A}],
+            "target": {"base_tip": A, "head": H},
+            "reviews": [{"base": A, "head": H}],
             "gates": {"unaddressed_findings": False},
             "unaddressed_findings": [],
         }
