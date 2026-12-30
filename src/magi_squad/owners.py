@@ -394,9 +394,8 @@ def start_issue(
                 "worktree": str(path),
                 # Null: this run created nothing and asked for no blockers.
                 "base": None,
-                "accepted_unfinished": (
-                    other_unfinished(repository, name, issue)
-                    if accept_unfinished else []),
+                "accepted_unfinished": other_unfinished(
+                    repository, name, issue),
                 "blockers_shown": None,
                 "assignment": finish_start(
                     repository, forge, issue, record["comments"], path,
@@ -543,11 +542,13 @@ def note_start(
     with ownership_lock(record):
         owner = read_implementation(repository, record)
         if owner.get("implementer") != name or "start_comment" not in owner:
+            # A reassignment to the same name drops the field too, but only
+            # after one to another name.
             raise OwnerChangedError(
                 f"issue #{issue} has started, but it has another owner now:"
-                " another command gave it to"
-                f" {named_owner(repository, owner)!r} meanwhile, so the"
-                f" posted START comment {comment} does not count"
+                " issue reassign changed the owner meanwhile, and it is"
+                f" {named_owner(repository, owner)!r}; the posted START"
+                f" comment {comment} does not count"
             )
         if owner["start_comment"] is None:
             write_implementation(record, {**owner, "start_comment": comment})

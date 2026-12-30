@@ -311,7 +311,9 @@ elif args == ["integration", "status"]:
     print("claude: " + os.environ.get(
         "FAKE_HERDR_CLAUDE_INTEGRATION", "current"))
 elif args[:2] == ["agent", "get"]:
-    # ``unreadable_agents`` names agents whose read alone fails.
+    # ``unreadable_agents`` names agents whose read alone fails, and
+    # ``read_states`` maps a name to a state that only this read shows, as
+    # when the agent changed after the listing.
     if settings.get("unreachable") or args[2] in settings.get(
         "unreadable_agents", []
     ):
@@ -319,7 +321,9 @@ elif args[:2] == ["agent", "get"]:
     value = agent(args[2])
     if value is None:
         failure("agent_not_found", "missing")
-    response("agent_info", agent=value)
+    response("agent_info", agent={
+        **value, "agent_status": settings.get("read_states", {}).get(
+            args[2], value["agent_status"])})
 elif args == ["agent", "list"]:
     # ``agent_list_failure`` is the text of a listing that fails, and
     # ``agent_list`` the value of one that is malformed.
@@ -438,7 +442,10 @@ elif args[:2] == ["agent", "start"]:
     value["launch_pending"] = False
     response("agent_started", agent=value, argv=args)
 elif args[:2] == ["agent", "prompt"]:
-    if settings.get("prompt_failure"):
+    # ``refused_lines`` lists the texts whose sending alone fails.
+    if settings.get("prompt_failure") or args[3] in settings.get(
+        "refused_lines", []
+    ):
         failure("prompt_failed", "fixture prompt failed")
     value = agent(args[2])
     if value is None or settings.get("prompt_agent_not_found"):
