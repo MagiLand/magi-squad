@@ -31,6 +31,14 @@ _Avoid_: assignee, holder
 An Implementer becomes the owner of a started issue whose owner is gone, which means that no live agent with the owner's name works in this repository. The Developer asks for it with “Continue issue #N”.
 _Avoid_: reassignment (which can also move an issue whose owner still runs), handoff
 
+**Assignment**:
+One agent starts an issue for an Implementer that the Developer named. The Developer's words go into a comment on the issue, the `START` comment, and the assigned Implementer becomes the owner and begins the issue on one line in its pane.
+_Avoid_: delegation, dispatch, reassignment (which changes the owner of a started issue)
+
+**Inbox**:
+What the unfinished issues of an Implementer wait for: the Implementer itself, the Reviewer, or the Developer. Magi Squad derives it each time from the ownership records, the pull requests, and Herdr, and stores nothing. It only points to an issue and is no loop state.
+_Avoid_: queue, message list
+
 **Rerun**:
 A request that makes the forge run failed jobs again at the same commit, without a new push. The Implementer sends one only when the evidence shows that the change did not cause the failure.
 _Avoid_: retry, re-trigger

@@ -141,7 +141,7 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(
             sorted(name for name, p in groups.items()
                    if not events.subcommands(p)),
-            ["doctor", "init", "status"],
+            ["doctor", "inbox", "init", "status"],
         )
 
     def test_documented_outcomes_equal_the_cli_fields_and_words(

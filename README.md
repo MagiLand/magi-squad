@@ -119,7 +119,14 @@ Several Implementers can work in one repository at the same time, each on its
 own issues, branches, and pull requests. Launch each one in its own pane of the
 same Herdr session. All of them have the same kind and share the one
 Implementer account. Begin a new agent session (`/new`) in the pane for each
-issue. The Implementer whose name is recorded for an issue is its owner:
+issue, unless another Implementer starts the issue there for you: that start
+begins the fresh session itself
+([Let one Implementer start an issue for another](#let-one-implementer-start-an-issue-for-another)).
+Do not leave text that you typed and did not send in the pane of an Implementer:
+it is joined with the next line that is sent there, and a start can be lost that
+way. After an upgrade of Magi Squad, launch each Implementer again before the
+first such start, because a running one can still have the old skill in its
+conversation. The Implementer whose name is recorded for an issue is its owner:
 requests for a review name the owner, and results go to it. A started issue
 whose worktree has no ownership record, or has one that a version before v1.0.0
 wrote, belongs to the *bare prefix*, which is `implementer.agent_name` without a
@@ -140,7 +147,8 @@ one matches. So keep all Implementers of a repository in one session. The launch
 starts its agent in the session of its own pane, and refuses when an Implementer
 runs in another one. `implementer name`, and `issue start` and `issue reassign`
 without `--to`, read every running session to find the Implementer that calls
-them.
+them. `inbox` reads every running session too, and also works when Implementers
+run in none or in more than one.
 `doctor` names the session it found, and its “Herdr Implementer session” row
 warns when no Implementer runs. It has one “Implementer identity” row for each
 Implementer that runs. Such a row warns about an agent that is still starting,
@@ -397,7 +405,8 @@ Later instructions about the pull request, such as “check the PR”, go to its
 owner. When the owner has exited, say “Continue issue #42” to any Implementer:
 it takes the issue over with its worktree and its pull request. When the issue
 has no pull request yet, the new owner asks what you had decided about it, and
-whether you keep the merge, because nothing records that.
+whether you keep the merge, because, apart from a `START` comment, nothing
+records that.
 
 1. The Implementer reads the issue, including comments. An open, specified
    issue with acceptance criteria and no blocking triage labels becomes the
@@ -591,6 +600,38 @@ reviews, findings and replies, decisions, stops, budget, approval,
 diagnostics. Without `--json`, it prints the next action and reasons first,
 followed by the same detailed state.
 
+### Let one Implementer start an issue for another
+
+You can tell one Implementer to start an issue for another one, for example
+“Let `implementer-bravo` start issue #42”. Name both the issue and the
+Implementer; `magi-squad inbox` shows who is free. The command it runs is:
+
+```bash
+magi-squad issue start --as implementer --issue 42 --branch feat/issue-42-name \
+  --to implementer-bravo --merge approved --body words.md
+```
+
+- `words.md` quotes what you said about the issue and its merge. The command
+  posts it on the issue in a `START` comment, so your words are public wherever
+  the issue is.
+- `--merge approved` says that your instruction allows the merge, as when you
+  start an issue yourself. `--merge developer` says that you kept the merge or
+  tied it to a condition.
+- The other Implementer must run and be idle. Otherwise the command refuses
+  before it creates anything.
+- The command ends that Implementer's conversation with `/clear` and then sends
+  it one line, on which it begins. It leaves `/clear` out while the Implementer
+  owns another unfinished issue. `/resume` in the pane opens the earlier
+  conversation again.
+- When the command exits 3, the issue has started, and the same command run
+  again finishes the start. Do the same when the inbox shows that the
+  Implementer has not begun.
+
+The other Implementer takes from your words only that it starts the issue and
+whether it merges it. For anything else, such as a lasting effect, it asks you.
+An Implementer that owns more than one unfinished issue reads its inbox before
+it becomes idle.
+
 ## PR conventions and recovery
 
 The [PR conventions](docs/magi-squad-spec.md#7-pull-request-conventions)
@@ -604,7 +645,10 @@ define the exact grammar. In summary:
   --sha <full-sha>`, `--disposition rejected`, `--disposition evidence`,
   `--disposition decided --decision <id>`, or `--disposition needs-human`;
   the Reviewer records verification with `--verification`. The CLI writes the
-  tagged first line and refuses a body file that begins with one. Resolving a
+  tagged first line and refuses a body file that begins with one. The comment
+  that `issue start` posts on an issue for another Implementer begins with
+  `AGENT_SQUAD/0.5.0 START`; it counts only for that issue's owner, and only for
+  the start and the merge. Resolving a
   GitHub thread alone does not settle its finding.
 - Agents supply review sections, dispositions, verifications, and standing
   merge instructions as command options and prose files; the CLI composes the
@@ -632,6 +676,11 @@ command's role. GitHub tokens are selected only for the child process; Forgejo t
 read from the configured role files for authenticated HTTP requests. The CLI
 does not change `gh`'s active account or expose a token. Read commands default to
 the Reviewer in its review worktree and to the Implementer elsewhere.
+
+`magi-squad inbox` shows what every unfinished issue waits for: its Implementer,
+the Reviewer, or you. It also names each Implementer whose pane somebody should
+look at, because it is idle although its issue waits for it. Say **“check your
+inbox”** to an Implementer to have it go on with its own issues.
 
 If the workflow appears stalled, tell the Implementer **“check the PR”**. With
 several Implementers, tell the PR's owner, which `status` reports as
@@ -679,8 +728,8 @@ The flag is unsupported on GitHub. Never discard a person's work implicitly.
 | 0 | Success | Follow the reported next action. |
 | 1 | Validation, Git, forge, or Herdr failure; also a PR without an owner, an owner that does not run, an Implementer whose own name cannot be found, or a check of `implementer launch` that fails | Read the error and recheck state before retrying. When the owner has exited, say “Continue issue #N” to any Implementer. A PR has no owner when no ownership record or more than one names it: inspect the worktrees that the error lists. |
 | 2 | Command usage error | Correct the arguments. |
-| 3 | Resources retained or a partial step needs attention, such as an issue worktree without its ownership record, or an ownership record that is not valid | Inspect the reported paths/pane; preserve them until resolved. Until a missing ownership record is written, the issue belongs to the bare prefix; `issue reassign` writes it, and leaves one that is not valid alone. |
-| 4 | Protocol gate refused the action, `issue start` refused a blocked issue or an Implementer that owns an unfinished one, `issue reassign` without `--to` refused because the owner has not exited or the record changed meanwhile, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, or finish the unfinished issue or accept it with `--accept-unfinished`; for `issue reassign`, go on with the owner that the error names, or have the issue moved with `--to`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
+| 3 | Resources retained or a partial step needs attention, such as an issue worktree without its ownership record, an ownership record that is not valid, or an issue that was started for another Implementer without reaching it | Inspect the reported paths/pane; preserve them until resolved. For a start that did not reach the other Implementer, run the same command again, unless the message says that the issue has another owner. Until a missing ownership record is written, the issue belongs to the bare prefix; `issue reassign` writes it, and leaves one that is not valid alone. |
+| 4 | Protocol gate refused the action, `issue start` refused a blocked issue, an Implementer that owns an unfinished one, or a start for an Implementer that is not ready for input, `issue reassign` without `--to` refused because the owner has not exited or the record changed meanwhile, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, finish the unfinished issue or accept it with `--accept-unfinished`, or wait until the other Implementer is idle; for `issue reassign`, go on with the owner that the error names, or have the issue moved with `--to`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
 
 ## Command reference
 
@@ -693,8 +742,9 @@ shipped command path.
 | --- | --- |
 | `init`, `doctor`, `skill install` | Configure the consuming repository, diagnose prerequisites, install role skills. |
 | `issue view`, `issue list`, `issue comment`, `issue create`, `issue label` | Read the governing issue, comments, labels, milestone, dependencies, and configured paths; list a milestone's issues, issues with given labels, or issues in a state, each closed issue with the merged pull requests the forge links to it as closing it; post a marked Implementer note, such as a root cause, on an open issue; file follow-up work as a new issue labelled `needs-triage`, except a later follow-up of a PR, which goes into a comment on that PR's open follow-up issue; add or remove existing labels on an issue to apply a closing rule the repository documents, never removing `needs-triage`, `needs-info`, `ready-for-human`, or `wontfix`. |
-| `implementer launch`, `implementer name` | Start an Implementer under a free name in the Herdr pane where you type the command; print the name of the Implementer that runs the command, and the unfinished issues whose owner has exited. Neither calls the forge. |
-| `issue start`, `issue reassign` | Create the worktree and branch of an issue and record which Implementer owns it; take over an issue whose owner has exited, or, with `--to`, record another owner. Implementer only; neither writes to the forge. |
+| `implementer launch`, `implementer name` | Start an Implementer under a free name in the Herdr pane where you type the command; print the name of the Implementer that runs the command, its own unfinished issues, and the unfinished issues whose owner has exited. Neither calls the forge. |
+| `issue start`, `issue reassign` | Create the worktree and branch of an issue and record which Implementer owns it; take over an issue whose owner has exited, or, with `--to`, record another owner. Implementer only; neither writes to the forge, except that `issue start` with `--to`, `--merge`, and `--body` starts the issue for another Implementer and posts your words on it. |
+| `inbox` | Show what the unfinished issues of each Implementer wait for, and which Implementer is free. Reads only. |
 | `pr create`, `pr report` | Publish the Task and implementation report, ending with `Closes #<issue>`, or with `Ref #<issue>` under `pr create --partial --task <file>` for a PR that delivers part of an issue and leaves it open; update the report on an open PR, keeping that footer. |
 | `pr head`, `pr reviews`, `pr checks`, `status` | Read exact revision identities, reviews, CI results at the PR head or a merged PR's merge commit, and derived workflow state. |
 | `pr rerun` | Run the failed CI jobs at a PR's head or a merged PR's merge commit again, at most three times per unit at one commit and only after the waits after a failed attempt; Implementer only. |
