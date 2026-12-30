@@ -617,15 +617,19 @@ magi-squad issue start --as implementer --issue 42 --branch feat/issue-42-name \
 - `--merge approved` says that your instruction allows the merge, as when you
   start an issue yourself. `--merge developer` says that you kept the merge or
   tied it to a condition.
-- The other Implementer must run and be idle. Otherwise the command refuses
-  before it creates anything.
+- The other Implementer must run, and Herdr must show it as `idle` or `done`.
+  Otherwise the command refuses before it creates anything.
 - The command ends that Implementer's conversation with `/clear` and then sends
   it one line, on which it begins. It leaves `/clear` out while the Implementer
   owns another unfinished issue. `/resume` in the pane opens the earlier
   conversation again.
 - When the command exits 3, the issue has started, and the same command run
-  again finishes the start. Do the same when the inbox shows that the
-  Implementer has not begun.
+  again, with the same words and the same `--merge`, finishes the start. When
+  the message says that the Implementer is not ready for input, wait until it
+  is `idle` or `done` first. When the message says that the issue has another
+  owner, or names `issue reassign`, do not run the command again.
+- When the Implementer has not begun, although the command succeeded, run the
+  same command again as well. The inbox shows such an issue.
 
 The other Implementer takes from your words only that it starts the issue and
 whether it merges it. For anything else, such as a lasting effect, it asks you.
@@ -728,8 +732,8 @@ The flag is unsupported on GitHub. Never discard a person's work implicitly.
 | 0 | Success | Follow the reported next action. |
 | 1 | Validation, Git, forge, or Herdr failure; also a PR without an owner, an owner that does not run, an Implementer whose own name cannot be found, or a check of `implementer launch` that fails | Read the error and recheck state before retrying. When the owner has exited, say “Continue issue #N” to any Implementer. A PR has no owner when no ownership record or more than one names it: inspect the worktrees that the error lists. |
 | 2 | Command usage error | Correct the arguments. |
-| 3 | Resources retained or a partial step needs attention, such as an issue worktree without its ownership record, an ownership record that is not valid, or an issue that was started for another Implementer without reaching it | Inspect the reported paths/pane; preserve them until resolved. For a start that did not reach the other Implementer, run the same command again, unless the message says that the issue has another owner. Until a missing ownership record is written, the issue belongs to the bare prefix; `issue reassign` writes it, and leaves one that is not valid alone. |
-| 4 | Protocol gate refused the action, `issue start` refused a blocked issue, an Implementer that owns an unfinished one, or a start for an Implementer that is not ready for input, `issue reassign` without `--to` refused because the owner has not exited or the record changed meanwhile, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, finish the unfinished issue or accept it with `--accept-unfinished`, or wait until the other Implementer is idle; for `issue reassign`, go on with the owner that the error names, or have the issue moved with `--to`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
+| 3 | Resources retained or a partial step needs attention, such as an issue worktree without its ownership record, an ownership record that is not valid, or an issue that was started for another Implementer without reaching it | Inspect the reported paths/pane; preserve them until resolved. For a start that did not reach the other Implementer, run the same command again; when the message says that the Implementer is not ready for input, wait until it is `idle` or `done` first; when it says that the issue has another owner, or names `issue reassign`, do not run it again. Until a missing ownership record is written, the issue belongs to the bare prefix; `issue reassign` writes it, and leaves one that is not valid alone. |
+| 4 | Protocol gate refused the action, `issue start` refused a blocked issue, an Implementer that owns an unfinished one, or a start for an Implementer that is not ready for input, `issue reassign` without `--to` refused because the owner has not exited or the record changed meanwhile, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, finish the unfinished issue or accept it with `--accept-unfinished`, or wait until the other Implementer is `idle` or `done`; for `issue reassign`, go on with the owner that the error names, or have the issue moved with `--to`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
 
 ## Command reference
 

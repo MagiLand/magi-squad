@@ -214,9 +214,14 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "where version 2 may have `start_comment`, `null` or a "
                 "positive integer, or leave it out (#249),",
                 "an assignment changes only the field `start_comment`, under "
-                "the lock, while the owner is still the one that it wrote "
-                "(#249). `pr create` keeps that field. `issue reassign` "
-                "removes it when it changes the owner,",
+                "the lock, while the worktree is still the one of its start "
+                "and the owner is still the one that it wrote (#249). It "
+                "knows the worktree by the file `commondir` in its Git "
+                "directory, which Git writes once, when it adds the "
+                "worktree; so a worktree that has taken the place of a "
+                "removed one is another start, also with the same owner and "
+                "the same branch. `pr create` keeps that field. `issue "
+                "reassign` removes it when it changes the owner,",
             )),
             ("### 7.1 ", "### 7.2 ", (
                 "An `EXTENDED` line also counts only from the Implementer "
@@ -229,6 +234,10 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "Which valid `START` counts for an issue is said by "
                 "`start_comment` in the ownership record (§5.2), and it must "
                 "name the owner.",
+                "with one exception: while the record holds `null`, a second "
+                "run of `issue start` takes the newest one for the same "
+                "Implementer when it has the same `merge` and the same text, "
+                "also when it was posted for an earlier start (§8.11).",
                 "On a pull request it is a misplaced line: `status` reports "
                 "it as a diagnostic and ignores it.",
             )),
@@ -278,17 +287,24 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "Herdr reports `idle` or `done` for its agent. `working`, "
                 "`blocked`, and `unknown` are not ready,",
                 "it reads the assigned Implementer's state again, and goes "
-                "on only when it is ready for input.",
+                "on only when Herdr answers with that Implementer's name and "
+                "it is ready for input.",
                 "It leaves this out when that Implementer owns another "
                 "unfinished issue,",
                 "The comment is on the forge before any line is sent, so the "
                 "line carries no authority,",
                 "the command exits 3. The issue has started; the message "
                 "says so, says what failed, and gives the same command,",
-                "Otherwise the command exits 1, so a second run cannot turn "
-                "a kept merge into an allowed one.",
-                "It sends the line again, and never `/clear`, because the "
-                "Implementer may have begun already.",
+                "So the newest valid `START` on the issue with the same name "
+                "decides, by its time and then its ID: when it has the same "
+                "`--merge` and the same text, the command takes it, and when "
+                "there is none, the command posts one; it writes the ID into "
+                "the record. In both cases a comment that differs ends the "
+                "command with exit 1, which changes nothing and names the "
+                "comment, so a second run cannot turn a kept merge into an "
+                "allowed one.",
+                "The command sends the line again, and never `/clear`, "
+                "because the Implementer may have begun already.",
                 "the first line that Herdr sent after `/new` was lost with "
                 "Codex in 11 of 11 rounds,",
                 "So nobody leaves unsent text in the pane of an Implementer.",
@@ -323,6 +339,8 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "(#249);",
                 "It writes nothing to the forge, and locally it changes only "
                 "what `status` changes.",
+                "Whether a Reviewer is blocked it takes from the same read "
+                "with which `status` finds that Reviewer.",
                 "`check_pane` is true exactly when `waits_for` is "
                 "`implementer` and that Implementer runs and is ready for "
                 "input,",
@@ -395,6 +413,8 @@ class AssignmentDocumentTests(unittest.TestCase):
             "although neither writes to the forge, because both change",
             "with `pr` null (§5.2, #128). It writes nothing to the forge.",
             "without doing anything else first;",
+            "can take an earlier one with the same name",
+            "or else posts one, and writes the ID",
             "with three exceptions",
         ):
             with self.subTest(old=old):
@@ -415,6 +435,12 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "`/clear` and then sends it one line, on which it begins. It "
                 "leaves `/clear` out while the Implementer owns another "
                 "unfinished issue.",
+                "The other Implementer must run, and Herdr must show it as "
+                "`idle` or `done`.",
+                "When the message says that the Implementer is not ready for "
+                "input, wait until it is `idle` or `done` first. When the "
+                "message says that the issue has another owner, or names "
+                "`issue reassign`, do not run the command again.",
                 "The comment that `issue start` posts on an issue for "
                 "another Implementer begins with `AGENT_SQUAD/0.5.0 START`; "
                 "it counts only for that issue's owner, and only for the "
