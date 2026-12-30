@@ -104,10 +104,11 @@ magi-squad pr merge --as implementer --pr 43 --accept-merge-hold
 
 If the base moved, the Implementer merges the fetched base into its branch once
 the merge instruction is given and any hold is released, validates, pushes, and
-updates the report. When Git merges the two without a conflict and the merge
-changes nothing else, the approval carries over to the new head, and the merge
-waits only for the checks there; `approval` in `status --json` says so. Otherwise
-the Implementer requests a fresh review.
+updates the report. When the new head has exactly the content of Git's default
+text merge of the two, without a conflict and whatever merge drivers and
+attributes say, the approval carries over to the new head, and the merge waits
+only for the checks there; `approval` in `status --json` says so. Otherwise the
+Implementer requests a fresh review.
 
 After integration is verified, the command removes owned resources and the
 unchanged tracking ref after proving the remote branch absent. The Implementer

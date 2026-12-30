@@ -688,8 +688,8 @@ define the exact grammar. In summary:
   standing merge instructions and withdrawals, `task-approval`, `hold-release`,
   `ci-exception`, and a decision on a finding cannot provide that continuation.
   A new commit or Task amendment invalidates the earlier approval. The one
-  exception is a commit that only merges the moved base branch, without a
-  conflict (see [Merge and cleanup](#merge-and-cleanup)).
+  exception is a base update, a commit that only merges the moved base branch
+  (see [Merge and cleanup](#merge-and-cleanup)).
 - `AGENT_SQUAD/0.5.0 EXTENDED budget=<n>` records that the Implementer extended
   the review budget to `<n>` without asking you. `budget extend` writes it, and
   it counts only from the Implementer's account. It is not a decision of yours:
@@ -801,24 +801,27 @@ The command verifies current approval, refuses until the checks at that commit
 have passed, guards the merge with the full head, and uses the configured
 `merge` or `squash` method. If the base branch moved, it refuses. Under a
 standing or explicit merge instruction, and once any hold is released, the
-Implementer merges the base into the PR branch, validates, and pushes. When Git
-merges the two without a conflict and the commit changes nothing else, the new
-head is a *base update*: your release of a hold and the approval count for it
-too, no review is used, and only the checks at the new head still have to pass.
-This holds as often as the base moves. Two changes that merge cleanly but
-contradict each other are then merged unless a check finds it. `status` shows in
+Implementer merges the base into the PR branch, validates, and pushes. When
+Git's default text merge of the two has no conflict and the new head has
+exactly its content, the new head is a *base update*. Merge drivers,
+attributes, and settings change nothing about that: a merge that only
+`merge=union` makes clean is none, and one where `-merge` forced a resolution
+by hand can be one. Your release of a hold and the approval count for it too,
+no review is used, and only the checks at the new head still have to pass. This
+holds as often as the base moves. Two changes that merge cleanly but contradict
+each other are then merged unless a check finds it. `status` shows in
 `approval` which commit was reviewed, the base updates since then, and why an
-approval did not carry over. It never does with `"pr_checks": "none"`, or with a
-Git older than 2.38. Any other new head is reviewed. When the review budget is
-then used up, the Implementer extends it as described above while an automatic
-extension is available, and otherwise asks you. It also asks you when resolving
-a conflict needs a choice outside the Task. When you update the branch on the
-forge yourself, it asks before it moves its worktree to that commit. Only your
-explicit acceptance
-permits `--accept-moved-base`. A latest-review hold also refuses merge; only
-your instruction after seeing that hold permits `--accept-merge-hold`, and the
-Implementer first records your release as a `hold-release` decision: the flag
-is refused without one newer than the latest review.
+approval did not carry over. It never does with `"pr_checks": "none"`, or with
+a Git older than 2.38. Any other new head is reviewed. When the review budget
+is then used up, the Implementer extends it as described above while an
+automatic extension is available, and otherwise asks you. It also asks you when
+resolving a conflict needs a choice outside the Task. When you update the
+branch on the forge yourself, it asks before it moves its worktree to that
+commit. Only your explicit acceptance permits `--accept-moved-base`. A
+latest-review hold also refuses merge; only your instruction after seeing that
+hold permits `--accept-merge-hold`, and the Implementer first records your
+release as a `hold-release` decision: the flag is refused without one newer
+than the latest review.
 
 Only you can allow a merge although a check failed, was skipped after the review
 required it, or is still pending, or although the results cannot be read or no

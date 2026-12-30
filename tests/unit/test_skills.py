@@ -4797,8 +4797,8 @@ class CriterionReachSkillTests(unittest.TestCase):
         self.assert_follow(
             SECOND_NOT_FIXED,
             "`decided`, and `needs-human` apply to every thread.",
-            "After fixes, merge a moved base branch (section 3), run "
-            "relevant tests, commit, push, and update `pr report`. Reapply "
+            "After fixes, commit, merge a moved base branch (section 3), run "
+            "relevant tests, push, and update `pr report`. Reapply "
             "the hold rule to the whole PR",
             self.paragraphs("## 5. Consume feedback", "## 6."))
 
@@ -6024,7 +6024,7 @@ class CheckpointSkillTests(unittest.TestCase):
             "after an answer from the Developer, go on with step 4.",
             "4. Fix what you found together with the open findings, and then "
             "do everything that this section asks for after fixes, up to the "
-            "launch: the merge of a moved base, tests, commit, push, "
+            "launch: commit, the merge of a moved base, tests, push, "
             "report, a disposition on every "
             "finding, and the hold rule.",
             "record the dispositions and stay at the same head.",
@@ -6385,8 +6385,9 @@ LASTING_SECTION_7 = (
     "in one message and record neither answer before you have both. The "
     "withdrawal does not wait. Once the answer is recorded, take the "
     "question out of the report. When the answer needs a change to the code, "
-    "do not merge the present head: make the change, merge a moved base "
-    "branch (section 3), push, and have the new head reviewed. Record "
+    "do not merge the present head: make the change, commit it, merge a moved "
+    "base branch (section 3), validate, push, and have the new head "
+    "reviewed. Record "
     "the standing instruction again after the "
     "answer, and after that push when there is one, unless the Developer "
     "said otherwise or a hold applies. When the PR is stopped, section 9 "
@@ -6603,8 +6604,8 @@ class LastingEffectSkillTests(unittest.TestCase):
              "withdrawal does not wait. Once the answer is recorded, it "
              "takes the question out of the report. When the answer needs a "
              "change to the code, it does not merge the present head: it "
-             "makes the change, merges a moved base branch (rule 3, #250), "
-             "pushes, and has the new head reviewed. It "
+             "makes and commits the change, merges a moved base branch (rule "
+             "3, #250), validates, pushes, and has the new head reviewed. It "
              "records the standing instruction again after the answer, and "
              "after that push when there is one, unless the Developer said "
              "otherwise or a hold applies. When the PR is stopped, rule 9 "
