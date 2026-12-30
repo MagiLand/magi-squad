@@ -78,7 +78,10 @@ def forgejo_status(
 
 
 def other_fields(state: dict) -> dict:
-    return {key: value for key, value in state.items() if key != "ci"}
+    """What no checks read changes: all but ``ci`` and the list that is
+    derived from it (#272)."""
+    return {key: value for key, value in state.items()
+            if key not in ("ci", "merge_blockers")}
 
 
 def graphql_check_read(body: object) -> bool:
@@ -222,6 +225,9 @@ class CheckFixtureMixin:
         self.assertEqual(after["ci"]["checks"], [])
         self.assertIn("403", after["ci"]["reason"])
         self.assertEqual(other_fields(after), other_fields(before))
+        self.assertEqual([b for b in after["merge_blockers"]
+                          if b["kind"] != "ci_unavailable"],
+                         before["merge_blockers"])
         self.assertEqual(
             self.checks("--as", "implementer")["summary"], "unavailable"
         )
@@ -282,7 +288,7 @@ class CheckFixtureMixin:
         self.assertFalse(result["timed_out"])
         self.assertEqual(result["waited_seconds"], 0)
 
-    def test_status_reports_ci_without_changing_merge_authority(
+    def test_ci_changes_merge_blockers_and_no_other_merge_authority(
         self,
     ) -> None:
         f = self.f
@@ -305,16 +311,14 @@ class CheckFixtureMixin:
                             "merge_instruction", "merge_hold"):
                     self.assertEqual(state[key], baseline[key], key)
         f.settings(checks_denied=[])
+        merge = ("pr", "merge", "--as", "implementer", "--pr", "1")
         self.seed(self.failing())
-        start = len(f.read_model()["calls"])
-        result = f.run([
-            sys.executable, "-m", "magi_squad", "pr", "merge",
-            "--as", "implementer", "--pr", "1", "--json",
-        ], cwd=f.repo)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertTrue(json.loads(result.stdout)["merged"])
-        # The merge reads no CI.
-        self.assertEqual(self.check_reads()[start:], [])
+        f.cli(*merge, expected=4, cwd=f.repo)
+        self.seed(self.passing())
+        start = len(self.check_reads())
+        self.assertTrue(f.cli(*merge, cwd=f.repo)["merged"])
+        # The merge reads the checks itself (#272).
+        self.assertNotEqual(self.check_reads()[start:], [])
 
     def test_merge_commit_checks_are_read_apart_from_the_head(self) -> None:
         f = self.f

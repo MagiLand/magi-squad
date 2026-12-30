@@ -220,6 +220,13 @@ class ForgeFixture:
                 source / package / "__init__.py").resolve():
             raise ValueError(f"Python does not load {package} from {source}")
         self.package = package
+        # A CLI from before #272 refuses the field, and needs none.
+        path = self.repo / ".agent-squad/config.json"
+        if path.exists() and "pr_checks" not in (
+                source / package / "initialization.py").read_text():
+            data = json.loads(path.read_text())
+            data.pop("pr_checks", None)
+            path.write_text(json.dumps(data, indent=2) + "\n")
         for skill in (source / package / "skills").glob("*/SKILL.md"):
             shutil.copyfile(
                 skill, self.home / ".agents/skills" / skill.parent.name
@@ -367,6 +374,17 @@ class ForgeFixture:
             "--reviewer-account",
             "reviewer",
         )
+        self.configure_checks("none")
+
+    def configure_checks(self, value: str | None) -> None:
+        """Set ``pr_checks``, or remove it for ``None``. A fixture's head has
+        no checks unless a test seeds them, so ``none`` is the default."""
+        path = self.repo / ".agent-squad/config.json"
+        data = json.loads(path.read_text())
+        data.pop("pr_checks", None)
+        if value is not None:
+            data["pr_checks"] = value
+        path.write_text(json.dumps(data, indent=2) + "\n")
 
     def candidate(self) -> str:
         self.worktree = self.repo / ".agent-squad/worktrees/issue-1"
@@ -408,8 +426,10 @@ class ForgeFixture:
         base: str | None = None,
         expected: int = 0,
         sections: dict[str, str] | None = None,
+        options: tuple[str, ...] = (),
     ) -> dict:
-        """Post with the fixture summary; ``sections`` adds other files."""
+        """Post with the fixture summary; ``sections`` adds other files, and
+        ``options`` is passed on as it is."""
         file = self.write("threads.json", json.dumps(threads or []))
         args = [
             "review",
@@ -433,6 +453,7 @@ class ForgeFixture:
         ]
         for name, text in (sections or {}).items():
             args += ["--" + name, self.write(name + ".md", text)]
+        args += options
         if discard_draft is not None:
             args += ["--discard-draft", str(discard_draft)]
         if resume is not None:
@@ -605,6 +626,7 @@ class ForgejoFixture(ForgeFixture):
                 "merge_method": "merge",
                 "worktree_root": ".agent-squad/worktrees",
                 "scratch_root": ".agent-squad/review-scratch",
+                "pr_checks": "none",
             }
         )
         control = self.repo / ".agent-squad"

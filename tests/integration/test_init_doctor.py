@@ -275,6 +275,8 @@ class IdentityConfigurationTests(unittest.TestCase):
     def test_v061_dual_configuration_loads_unchanged(self) -> None:
         with ForgeFixture() as f:
             f.initialize()
+            # That version knew no pr_checks, which the fixture sets (#272).
+            f.configure_checks(None)
             path = f.repo / ".agent-squad/config.json"
             data = json.loads(path.read_text())
             data.update(identity_mode="dual", approver_accounts=[])

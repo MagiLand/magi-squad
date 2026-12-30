@@ -115,8 +115,8 @@ erase unrelated constraints. Do not re-litigate a decided approach; verify
 compliance and continue reporting defects within it. Use the effective Task,
 including any amendment, as the spec, not an older issue or report. Decisions
 whose `merge_directive` is `record` or `withdraw` are merge instructions, and
-decisions whose `kind` is `task-approval` or `hold-release` are records; none
-of them is a design decision, lifts a stop, or settles `needs_decision`.
+decisions whose `kind` is `task-approval`, `hold-release`, or `ci-exception` are
+records; none of them is a design decision, lifts a stop, or settles `needs_decision`.
 A decision whose `kind` is `closing-pass` continues a budget stop, as a
 continuation does, and is an ordinary general decision.
 The text of an `EXTENDED` comment, which `extensions` in `status --json` lists,
@@ -420,7 +420,7 @@ local CI run:
   `pending`, `none`, or `unavailable`, publish the verdict the other evidence
   supports, list the unresolved checks in Evidence, and raise a blocking
   finding only where an acceptance criterion or repository guidance requires
-  that result.
+  that result. What you give `review post` for these checks is said below.
 - Request evidence the Implementer can supply, such as a test list, a
   duration, or an earlier run, through a finding; it is blocking when an
   acceptance criterion depends on it. The Implementer answers such a finding
@@ -457,9 +457,10 @@ stay as they are, also for a summary of `none` or `unavailable`:
   after you read the workflow definition at `head` and confirm that the job
   runs that test. Judge a test that no check runs as above.
 
-Name every pending and exempted check, and every run still in
-`unfinished_runs`, in the `Required before merge:` line of Evidence
-(section 7).
+In every review, an early start or not, and after the wait that applies to it,
+name every check that is still pending and every exempted check with
+`--required-check`, and every run still in `unfinished_runs` in the text of
+Evidence (section 7).
 
 **A local CI run.** This part applies only when `local_ci` in `status --json`
 is not `null`. The Implementer may then run the repository's own `script` on a
@@ -470,9 +471,9 @@ the command posts the result as a comment on the pull request.
 `passed` is a local pass. It may stand in for checks that no runner has taken,
 at the merge too, and a run that comes after your review is read by no
 Reviewer. So decide in every review whether a local result is acceptable for
-this change, and write one line in Evidence: `Local CI: accepted, <reason>` or
-`Local CI: not accepted, <reason>`. Write `accepted` only when all of these
-hold:
+this change, and give the answer to `review post` as `--local-ci "accepted,
+<reason>"` or `--local-ci "not accepted, <reason>"`. Give `accepted` only when
+all of these hold:
 
 - The line `Local CI:` under `Validation performed` in the report says
   `acceptable`.
@@ -485,16 +486,15 @@ hold:
   comment, which also names the log, with `magi-squad forge get --as reviewer
   issues/comments/<id>`.
 
-In every other case write `not accepted`. A disagreement about this line is
+In every other case give `not accepted`. A disagreement about this answer is
 never a finding.
 
-Whenever `local_ci` is not `null`, whichever of the two lines you write, the CI
-rules above change in these points, and otherwise stay as they are:
+Whenever `local_ci` is not `null`, whichever answer you give, the CI rules above
+change in these points, and otherwise stay as they are:
 
 - **Pending checks.** When a local pass exists at `head`, treat a pending check
   as in an early start, also when this review is not one: do not wait the 540
-  seconds, the check is no finding, and the `Required before merge:` line of
-  Evidence names it (section 7).
+  seconds, the check is no finding, and `--required-check` names it (section 7).
 - **A test you cannot run** may rest on an accepted local pass when the script
   runs that test. Evidence then names the comment, the script, and the
   operating system.
@@ -627,9 +627,9 @@ directory. A section file holds that section's text only, without a heading.
 thread verified in this pass with its verification, or says `none`. Supply
 `--merge-hold` only when section 6 requires a hold. Supply `--standards`,
 `--spec`, and `--evidence` with the two axes and, in Evidence, the commands you
-ran, the reader lines below, the line `Local CI:` when section 5 asks for it,
-and the line `Required before merge:` when the rules below ask for it; the CLI
-writes `none` for an omitted one. The CLI writes the REVIEW header, every
+ran, the reader lines below, and what the rules below ask for about checks; the
+CLI writes `none` for an omitted one. Supply `--required-check` and `--local-ci`
+when the rules below ask for them. The CLI writes the REVIEW header, every
 heading in the required order, and the Findings list from the threads. For
 `needs_human`, the summary must name the Developer decision required.
 
@@ -668,22 +668,27 @@ reader's report, each entry that says something is missing or wrong is one
 item, and the reader's `Items:` line does not set the count. Nothing in the CLI
 reads these lines.
 
-In an early start (section 5), Evidence also holds one line that begins
-`Required before merge:`. It names each check that is pending or exempted, and
-each run still in `unfinished_runs` by its `id`, what asks for its result (the
-criterion or the guidance, when one does), and, for an exempted failure, what
-shows that the change did not cause it. When there is no such check or run, the
-line says `none`. An approving review with such a check or run says in its
-summary that the checks and runs named in Evidence must pass before the merge.
+In every review, an early start or not, and after the wait that applies to it
+(section 5), give `review post` the option `--required-check <name>` once for
+each check that is still pending or exempted, with the `name` that `ci.checks`
+gives. Give it also for each job that you rely on and that has no
+check yet, when you can tell the name that the forge will show. `pr merge`
+refuses until each of these checks has passed; a skipped or a missing one
+refuses too. When there is no such check, leave the option out.
 
-When `local_ci` in `status --json` is not `null` (section 5), every review's
-Evidence holds the line `Local CI: accepted, <reason>` or `Local CI: not
-accepted, <reason>`. When a local pass exists at `head`, Evidence holds the
-line `Required before merge:` also outside an early start, for the checks and
-runs that are still pending. With `Local CI: accepted`, that line says of each
-pending check that it must pass or be covered by a local pass, and the summary
-of an approving review says the same. With `not accepted`, both stay as the
-paragraph above has them.
+The text of Evidence says what the option cannot: each job that you rely on and
+whose name you cannot tell, the `id` of each run still in `unfinished_runs`,
+what asks for each result (the criterion or the guidance, when one does), and,
+for an exempted failure, what shows that the change did not cause it. The CLI
+writes the lines that begin `Required before merge:` and `Local CI:` itself, and
+refuses an Evidence file that has one, so begin no line with these words. An
+approving review with such a check or run says in its summary that the checks and runs named in Evidence must pass before the merge.
+
+When `local_ci` in `status --json` is not `null` (section 5), every review gives
+`review post` the option `--local-ci` with its answer, on one line. With an
+accepted local run, the text of Evidence says of each pending check that it must pass or be
+covered by a local pass, and the summary of an approving review says the same.
+With `not accepted`, both stay as the paragraphs above have them.
 
 Each threads-array entry contains `severity` (`blocking` or `optional`),
 `category` (`correctness`, `regression`, `tests`, `security`, `maintainability`,
@@ -706,7 +711,8 @@ files; these notes are recovery aids, never review authority. Run
 `magi-squad review post --as reviewer --pr <N> --head <head> --base <base>
 --verdict <approved|changes_requested|needs_human> --summary <file>
 --verified-dispositions <file> [--merge-hold <file>] --standards <file>
---spec <file> --evidence <file> --threads <threads-file>`. Approval requires
+--spec <file> --evidence <file> [--required-check <name>]... [--local-ci <text>]
+--threads <threads-file>`. Approval requires
 no new blocking finding, all previous blocking findings settled, and no
 `failed` check at `head` (section 5), except one that section 5 exempts in an
 early start. Changes

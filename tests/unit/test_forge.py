@@ -22,6 +22,7 @@ from magi_squad.commands import (  # noqa: E402
     OUTPUT_DIRECTORY_FLAGS, OutputTarget,
 )
 from magi_squad.forge import (  # noqa: E402
+    CommitChecks,
     ForgeCall,
     ForgeError,
     ForgeUnavailable,
@@ -626,10 +627,12 @@ class ForgeBoundaryTests(unittest.TestCase):
         forge.pr.return_value = snapshot().pr
         forge.branch_rules.side_effect = AssertionError('must not read rules')
         forge.merge.side_effect = ForgeError('refused', 405)
+        forge.checks.return_value = CommitChecks(())
         state = {'target': {'head': H}, 'approval': {'approved': True},
                  'closes_issue': True, 'reviews': []}
         with (
             patch('magi_squad.merging.state_for', return_value=state),
+            patch('magi_squad.merging.merge_blockers', return_value=[]),
             patch('magi_squad.merging.check_merge_gate', return_value=False),
             patch('magi_squad.merging.write_merge_record'),
         ):

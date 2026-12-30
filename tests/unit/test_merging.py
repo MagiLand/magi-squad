@@ -489,11 +489,12 @@ class MergeRecordRefusalTests(unittest.TestCase):
         self, *, merged: bool, error: Exception | None = None,
         snapshot_error: Exception | None = None,
         pr_reads: list | None = None,
+        checks_error: Exception | None = None,
     ):
         from tempfile import TemporaryDirectory
         from types import SimpleNamespace
         from unittest.mock import Mock
-        from magi_squad.forge import Forge
+        from magi_squad.forge import CommitChecks, Forge
         from magi_squad.merging import merge_pr
 
         temporary = TemporaryDirectory()
@@ -502,9 +503,12 @@ class MergeRecordRefusalTests(unittest.TestCase):
         (common / "agent-squad-merge-pr1.json").write_text("{}")
         repository = SimpleNamespace(
             common=common,
-            configuration=SimpleNamespace(merge_method="merge"),
+            configuration=SimpleNamespace(
+                merge_method="merge", pr_checks=None),
         )
         forge = Mock(spec=Forge)
+        forge.checks.return_value = CommitChecks(())
+        forge.checks.side_effect = checks_error
         forge.can_read_branch_rules = False
         forge.merge.side_effect = error
         # merge_pr refuses a merged PR from the PR read alone, before the
@@ -522,6 +526,7 @@ class MergeRecordRefusalTests(unittest.TestCase):
             else {"side_effect": GateError("pr merge refused: x")}
         )
         with patch("magi_squad.merging.state_for", return_value=state), \
+                patch("magi_squad.merging.merge_blockers", return_value=[]), \
                 patch("magi_squad.merging.check_merge_gate", **gate), \
                 patch("magi_squad.merging.write_merge_record"):
             return merge_pr(repository, forge, 1), common
@@ -594,6 +599,29 @@ class MergeRecordRefusalTests(unittest.TestCase):
         # Still open: the failed read is the answer.
         with self.assertRaises(ForgeError) as caught:
             self.merge(merged=False, snapshot_error=unreadable,
+                       pr_reads=[opened, opened])
+        self.assertIs(caught.exception, unreadable)
+        self.assertEqual(self.forge.pr.call_count, 2)
+        self.forge.merge.assert_not_called()
+
+    def test_failed_read_of_the_checks_looks_at_the_pr_again(self):
+        """#272: as after a failed read of the evidence, and the merge gate
+        never decides without the checks."""
+        from types import SimpleNamespace
+        from magi_squad.forge import ForgeError
+
+        unreadable = ForgeError("checks unreadable", 502)
+        opened = SimpleNamespace(merged=False, base_branch="main")
+        merged = SimpleNamespace(merged=True, base_branch="main")
+        with self.assertRaises(GateError) as caught:
+            self.merge(merged=False, checks_error=unreadable,
+                       pr_reads=[opened, merged])
+        self.assertIn("pr cleanup --as implementer --pr 1",
+                      str(caught.exception))
+        self.forge.checks.assert_called_once_with(H)
+        self.forge.merge.assert_not_called()
+        with self.assertRaises(ForgeError) as caught:
+            self.merge(merged=False, checks_error=unreadable,
                        pr_reads=[opened, opened])
         self.assertIs(caught.exception, unreadable)
         self.assertEqual(self.forge.pr.call_count, 2)

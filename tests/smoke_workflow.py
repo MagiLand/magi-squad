@@ -25,6 +25,8 @@ def initialize(f: ForgeFixture) -> None:
         "--implementer-token-file", str(tokens["developer"]),
         "--reviewer-token-file", str(tokens["reviewer"]),
     )
+    # No check runs on the pull requests of these scenarios (#272).
+    f.configure_checks("none")
 
 
 def seed_draft(f: ForgeFixture, *, login: str, pr: int = 1) -> dict:

@@ -320,6 +320,22 @@ def shape(value: object) -> object:
 BASE_RUNS = PROJECT_ROOT / "tests/fixtures/path_check_base_runs.json"
 
 
+def with_the_checks_read_of_272(calls: list[list[str]]) -> list[list[str]]:
+    """Forge calls recorded before #272, with the one that it adds: between
+    its read of the reviews and the merge request, ``pr merge`` reads the
+    checks at the head."""
+    merge = next(index for index, call in enumerate(calls)
+                 if call[1].endswith("/pulls/1/merge"))
+    if calls[merge][0] == "POST":  # Forgejo; its two identity reads follow.
+        return [*calls[:merge - 2],
+                ["GET", "/api/v1/repos/MagiLand/trial/commits/<commit>"
+                 "/status?limit=50&page=1"],
+                *calls[merge - 2:]]
+    # GitHub: a second query, right after the one for the reviews.
+    query = merge - 2
+    return [*calls[:query], calls[query], *calls[query:]]
+
+
 def forge_name(f: ForgeFixture) -> str:
     return "forgejo" if isinstance(f, ForgejoFixture) else "github"
 
@@ -622,6 +638,9 @@ class ReviewPostContract:
         # #128 added the owner.
         expected["outputs"]["status --pr"]["implementer"] = shape(
             "implementer")
+        # #272 added what blocks the merge, and the Developer's permission.
+        expected["outputs"]["status --pr"]["merge_blockers"] = shape([])
+        expected["outputs"]["status --pr"]["ci_exception"] = shape(None)
         # #241 added the automatic extensions and two keys of the budget.
         expected["outputs"]["status --pr"]["extensions"] = shape([])
         expected["outputs"]["status --pr"]["budget"].update(
@@ -629,7 +648,8 @@ class ReviewPostContract:
             automatic_extension_available=shape(True))
         # #254 changed how the Implementers' session is searched.
         forge, herdr = expected["calls"]
-        expected["calls"] = [forge, with_the_search_of_254(herdr)]
+        expected["calls"] = [with_the_checks_read_of_272(forge),
+                             with_the_search_of_254(herdr)]
         self.assertEqual(result, expected)
 
     def test_no_event_holds_a_path_a_pattern_or_the_hold_text(self) -> None:

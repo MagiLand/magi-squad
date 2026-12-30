@@ -171,7 +171,7 @@ Each outcome has exactly these keys, in this order:
 | `thread reply` | `disposition` | `fixed`, `rejected`, `evidence`, `decided`, or `needs-human`, as given; otherwise `null` |
 | `thread reply` | `verification` | `fixed`, `rejection-accepted`, `evidence-accepted`, `decision-applied`, or `not-fixed`, as given; otherwise `null` |
 | `thread reply` | `rejection` | `not-pursued` for `--not-pursued`, `deferred` for `--deferred-to` (the issue number is not recorded), otherwise `null` |
-| `decision post` | `kind` | the kind on the Decision record line: `finding`, `task-approval`, `task-amendment`, `continuation`, `budget`, `hold-release`, `answer`, or `closing-pass`; `null` for a standing merge instruction or its withdrawal |
+| `decision post` | `kind` | the kind on the Decision record line: `finding`, `task-approval`, `task-amendment`, `continuation`, `budget`, `hold-release`, `answer`, `closing-pass`, or `ci-exception`; `null` for a standing merge instruction or its withdrawal |
 | `decision post` | `merge_instruction` | `record` or `withdraw`, as given; otherwise `null` |
 | `decision post` | `recommendation` | `followed`, `changed`, or `none`, as given; `null` for a standing merge instruction or its withdrawal |
 | `decision post` | `budget` | the number given to `--budget`, or `null` |

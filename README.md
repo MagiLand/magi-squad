@@ -280,10 +280,15 @@ have passed. To let each review start while they are still pending, add
 `"review_start": "checks_not_failed"` to `.agent-squad/config.json` by hand;
 the default is `"checks_passed"`. A check that failed before the review is
 still handled first, and the review names each check that must still pass
-before the merge. The Implementer still waits for them before it merges, but
-no command refuses a merge because of them: if you want the CI result
-enforced, make the checks required on the forge. Every review counts towards
+before the merge, which `pr merge` then insists on. Every review counts towards
 `max_review_passes`, also one of a head that later fails its checks.
+
+`pr merge` refuses until the checks have passed at the approved commit. In a
+repository that runs no checks on pull requests, it would therefore refuse every
+merge: add `"pr_checks": "none"` to `.agent-squad/config.json` by hand there,
+after every machine that uses this file has the new CLI, because an older one
+refuses the file. The default is `"expected"`. With `"none"`, a check that does
+exist still has to pass.
 
 A pull request starts with a budget of `max_review_passes` reviews, by default
 three. When they are used up and you have set no budget on that pull request,
@@ -313,13 +318,14 @@ older one refuses the file:
 
 When a check has waited for a runner for `wait_minutes`, the Implementer runs
 the script with `pr local-ci` on a clean checkout of the exact head, without
-asking you each time, and the result goes into a comment on the pull request.
-A local pass covers only checks that have not finished: a check that fails on
-the forge before the merge still wins. The Implementer says before each review
-whether a local run is acceptable for the change, and the Reviewer checks
-that. It is ruled out when the change touches the script, a CI workflow file,
-or a file that `excluded_paths` matches, and when the result depends on the
-runner's environment. Keep three things in mind:
+asking you each time, and the result goes into a comment on the pull request. A
+local pass covers only checks that have not finished: a check that fails on the
+forge before the merge still wins. `pr merge` uses a local pass only with
+`--accept-local-ci`. The Implementer says before each review whether a local
+run is acceptable for the change, and the Reviewer checks that. It is ruled out
+when the change touches the script, a CI workflow file, or a file that
+`excluded_paths` matches, and when the result depends on the runner's
+environment. Keep three things in mind:
 
 - The script runs the pull request's code on your machine with your access.
   The CLI removes the variables `GH_TOKEN`, `GITHUB_TOKEN`,
@@ -455,17 +461,18 @@ records that.
    dependencies or CI authority, publication or incompatible interfaces, and
    unresolved scope or design choices require your review before merging.
    The Reviewer records a `## Merge hold` with the applicable item and reason.
-6. With approval and a standing instruction, the Implementer confirms that CI
-   passed at that exact head, or, where `local_ci` is set, that an accepted
-   local pass stands in for its pending checks, merges, waits for configured
-   base-push CI, and reports the result, cleanup, and optional dispositions.
-   You review routine work after merge. A hold or absence of an instruction
-   makes it report approval and wait for you. While checks at that head are
-   still pending, it reports “approved, checks still pending” at once, and
-   “ready to merge” only after they pass or such a local pass stands in for
-   them. Only your merge instruction after seeing a hold releases it.
-   The report of an approval and the final report list the small harms that a
-   revert would not undo, each as `low` or `medium`.
+6. With approval and a standing instruction, the Implementer merges. `pr merge`
+   refuses until CI has passed at that exact head, unless, where `local_ci` is
+   set, an accepted local pass stands in for its pending checks, or you allowed
+   the merge anyway. The Implementer then waits for configured base-push CI,
+   and reports the result, cleanup, and optional dispositions. You review
+   routine work after merge. A hold or absence of an instruction makes it
+   report approval and wait for you. While checks at that head are still
+   pending, it reports “approved, checks still pending” at once, and “ready to
+   merge” only after they pass, such a local pass stands in for them, or you
+   allowed the merge without them. Only your merge instruction after seeing a
+   hold releases it. The report of an approval and the final report list the
+   small harms that a revert would not undo, each as `low` or `medium`.
 
 When a PR uses up its review budget, the Implementer by default extends it once
 by three reviews without asking you, unless you have set a budget on the PR
@@ -524,27 +531,29 @@ report. Without a documented rule it says so and changes nothing.
 A successful Herdr handoff ends the sending agent's step. It becomes idle;
 there is no polling of the receiving agent. The Reviewer posts on the configured forge
 before notifying the Implementer, so a missing notification loses no review.
-The CLI reads CI results on both forges but does not orchestrate CI, gate on
-its results, or certify that the checks a repository expects ran; the two
-exceptions are `pr rerun`, which runs the failed jobs at a commit again, and
+The CLI reads CI results on both forges, and `pr merge` waits for them, but it
+does not orchestrate CI or certify that the checks a repository expects ran; the
+two exceptions are `pr rerun`, which runs the failed jobs at a commit again, and
 `pr local-ci`, which runs your own check script on your machine. `status`
 reports them under `ci` for the current head, and `pr checks` prints the same
-result and can wait for pending checks. With `--merge-commit`, `pr checks`
-reads a merged PR's merge commit instead, which is how the Implementer reads
-the run that a merge started on the base branch. With `--failed-logs`, each
-failed check also carries the last lines of its Actions job's log, or the
-reason there is none. On GitHub a workflow run that has not completed keeps
-the result `pending` unless a check failed, even when every check it has
-created so far has finished, and `unfinished_runs` names it. The skills
-act on them: a failed check is a defect unless the evidence shows that the
-change did not cause it, the Implementer waits for the push run after a merge,
-and by default it waits for a head's checks before requesting review and the
-Reviewer does not approve a head with a failed check. In an early start, by the
-`review_start` setting or your permission, the review may begin while checks
-are pending, and neither a pending check nor a failure that the change is shown
-not to have caused holds back the approval; the merge still waits until the
-checks pass. With `local_ci` set, an accepted local pass may stand in for
-checks that no runner has taken, before a review and before the merge.
+result and can wait for pending checks. `merge_blockers` in `status` lists what
+keeps `pr merge` from merging now, the checks included. With `--merge-commit`,
+`pr checks` reads a merged PR's merge commit instead, which is how the
+Implementer reads the run that a merge started on the base branch. With
+`--failed-logs`, each failed check also carries the last lines of its Actions
+job's log, or the reason there is none. On GitHub a workflow run that has not
+completed keeps the result `pending` unless a check failed, even when every
+check it has created so far has finished, and `unfinished_runs` names it. The
+skills act on them: a failed check is a defect unless the evidence shows that
+the change did not cause it, the Implementer waits for the push run after a
+merge, and by default it waits for a head's checks before requesting review and
+the Reviewer does not approve a head with a failed check. In an early start, by
+the `review_start` setting or your permission, the review may begin while
+checks are pending, and neither a pending check nor a failure that the change
+is shown not to have caused holds back the approval; the merge still waits
+until the checks pass, unless you allow it without a check that you name. With
+`local_ci` set, an accepted local pass may stand in for checks that no runner
+has taken, before a review and before the merge.
 
 When a check failed for a reason outside the change, such as a job that no
 runner took, a runner that stopped, a time limit on a slow machine, or a failed
@@ -658,17 +667,21 @@ define the exact grammar. In summary:
   merge instructions as command options and prose files; the CLI composes the
   protocol text stored on the forge (`review post --summary`,
   `--verified-dispositions`, and optional section files; `decision post
-  --merge-instruction record|withdraw`, `--kind`, and `--recommendation`).
+  --merge-instruction record|withdraw`, `--kind`, and `--recommendation`). The
+  Reviewer names the checks that must pass before the merge with `review post
+  --required-check`, and says with `--local-ci` whether a local run is accepted.
 - `DECISION` records human choices, Task amendments, or review-budget
   extensions, plus standing merge instructions and withdrawals. Every other
   decision names its kind (`task-approval`, `task-amendment`, `continuation`,
   `budget`, `hold-release`, `answer`, `closing-pass` for a closing pass after a
-  budget stop, or `finding` for a decision on a finding) and whether you followed the agent's recommendation (`followed`,
-  `changed`, `none`); the CLI writes both into a `Decision record` line and
-  `status` reports them. `STOPPED` halts automatic review until a later
-  authorized continuation; standing merge instructions and withdrawals,
-  `task-approval`, `hold-release`, and a decision on a finding cannot provide
-  that continuation. A new commit or Task amendment invalidates the earlier approval.
+  budget stop, `ci-exception` for a merge that you allow although named checks
+  have not passed, or `finding` for a decision on a finding) and whether you
+  followed the agent's recommendation (`followed`, `changed`, `none`); the CLI
+  writes both into a `Decision record` line and `status` reports them.
+  `STOPPED` halts automatic review until a later authorized continuation;
+  standing merge instructions and withdrawals, `task-approval`, `hold-release`,
+  `ci-exception`, and a decision on a finding cannot provide that continuation.
+  A new commit or Task amendment invalidates the earlier approval.
 - `AGENT_SQUAD/0.5.0 EXTENDED budget=<n>` records that the Implementer extended
   the review budget to `<n>` without asking you. `budget extend` writes it, and
   it counts only from the Implementer's account. It is not a decision of yours:
@@ -770,25 +783,36 @@ approval, recovery, and merge.
 ## Merge and cleanup
 
 Under your standing instruction or a later merge instruction, the Implementer
-checks CI at the approved head, or an accepted local pass where `local_ci` is
-set, and runs this from the primary checkout:
+runs this from the primary checkout:
 
 ```bash
 magi-squad pr merge --as implementer --pr 43
 ```
 
-The command verifies current approval, guards the merge with the full head,
-and uses the configured `merge` or `squash` method. If the base branch moved,
-it refuses. Under a standing or explicit merge instruction, the Implementer
-merges the base into the PR branch, validates, pushes, and has the new head
-reviewed. When the review budget is used up, it extends it as described above
-while an automatic extension is available, and otherwise asks you. It also asks
-you when resolving a conflict needs a choice outside the Task. Only your explicit acceptance permits
-`--accept-moved-base`.
-A latest-review hold also refuses merge; only your instruction after seeing
-that hold permits `--accept-merge-hold`, and the Implementer first records
-your release as a `hold-release` decision: the flag is refused without one
-newer than the latest review. Neither flag relaxes other checks.
+The command verifies current approval, refuses until the checks at that commit
+have passed, guards the merge with the full head, and uses the configured
+`merge` or `squash` method. If the base branch moved, it refuses. Under a
+standing or explicit merge instruction, the Implementer merges the base into
+the PR branch, validates, pushes, and has the new head reviewed. When the
+review budget is used up, it extends it as described above while an automatic
+extension is available, and otherwise asks you. It also asks you when resolving
+a conflict needs a choice outside the Task. Only your explicit acceptance
+permits `--accept-moved-base`. A latest-review hold also refuses merge; only
+your instruction after seeing that hold permits `--accept-merge-hold`, and the
+Implementer first records your release as a `hold-release` decision: the flag
+is refused without one newer than the latest review.
+
+Only you can allow a merge although a check failed, was skipped after the review
+required it, or is still pending, or although the results cannot be read or no
+check is found. The Implementer records your words as a `ci-exception` decision
+that names the commit and each entry you allowed, and then passes
+`--accept-ci-exception`. Another check that fails later still refuses the merge,
+and so does a new commit; your standing instruction is never such a permission.
+Where `local_ci` is set, `--accept-local-ci` uses an accepted local pass for
+checks that no runner has taken. No flag relaxes other checks. A merge that you
+make on the forge itself is not held back: for that, make the checks required
+there.
+
 Merge commits are checked by ancestry; a squash on an unmoved base is checked
 by tree identity. Squash after accepting a moved base cannot use that tree
 check and retains resources when integration cannot be verified.

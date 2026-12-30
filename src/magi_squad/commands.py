@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
+import json
 import math
 import os
 from pathlib import Path
@@ -23,6 +24,7 @@ from .anchors import (
     validate_anchor,
 )
 from .conventions import (
+    CI_ENTRY_FIELDS,
     DECISION_RECORD,
     DEFERRED_LINE,
     FALLBACK,
@@ -32,8 +34,11 @@ from .conventions import (
     PREFIXES,
     RECOMMENDATIONS,
     allocate_id,
+    ci_blockers,
+    ci_entries,
     cited_decision_problem,
     copied_task,
+    count_entries,
     derive,
     first_line,
     headings,
@@ -46,10 +51,13 @@ from .conventions import (
     record_conflict,
     refuse_closing_reference,
     refuse_partial_closing,
+    refuse_requirement_lines,
+    render_ci_exception,
     render_line,
     render_record,
     replace_section,
     require_open_issue,
+    requirement_lines,
     section,
     task_from_issue,
     unanchored_section,
@@ -87,6 +95,7 @@ from .initialization import (
     GateError,
     Repository,
     RetainedError,
+    decode_json,
     git_output,
     list_worktrees,
     run_git,
@@ -234,12 +243,22 @@ def summarize_checks(found: CommitChecks) -> str:
 def ci_record(
     forge: Forge, head: str, found: CommitChecks | None = None,
 ) -> dict:
-    """Read and classify the checks at ``head``; never a gate (§7.9).
+    """Read and classify the checks at ``head`` (§7.9), from which
+    ``merge_blockers`` derives its CI entries (§7.10).
 
     ``found`` is what the snapshot already read at ``head`` (#149). The
     result is derived on every read and never stored (§3).
     """
     return read_checks(forge, head, found)[0]
+
+
+def head_ci(forge: Forge, snapshot: Snapshot, state: dict) -> dict:
+    """``ci_record`` at the state's head, from the snapshot where it holds
+    the checks of that head."""
+    head = state["target"]["head"]
+    return ci_record(
+        forge, head, snapshot.head_checks if head == snapshot.pr.head else None
+    )
 
 
 def read_checks(
@@ -1387,9 +1406,11 @@ REVIEW_SECTIONS = (
 
 
 def compose_review(
-    sections: dict[str, str], inputs: list[FindingInput], ids: list[str]
+    sections: dict[str, str], inputs: list[FindingInput], ids: list[str],
+    requirements: Sequence[str] = (),
 ) -> str:
-    """Write the §7.3 headings in order around the supplied section texts."""
+    """Write the §7.3 headings in order around the supplied section texts;
+    the ``requirements`` lines come first in ``## Evidence``."""
     texts = {}
     for name, text in sections.items():
         option = "--" + name.lower().replace(" ", "-")
@@ -1403,6 +1424,9 @@ def compose_review(
                 " heading or an unclosed code fence"
             )
         texts[name] = text
+    if requirements:
+        texts["Evidence"] = "\n\n".join(
+            [*requirements, *filter(None, [texts.get("Evidence")])])
     texts["Findings"] = (
         "\n".join(
             f"{fid} [{f.severity}] {f.title}" for f, fid in zip(inputs, ids)
@@ -1668,10 +1692,18 @@ def post_review(
     threads: object,
     resume: int | None = None,
     discard_draft: int | None = None,
+    *,
+    required_checks: list[str] | None = None,
+    local_ci: str | None = None,
 ) -> dict:
     header = render_line(
         "review", pr=number, head=head, base=base, verdict=verdict
     )
+    # A resumed review is written already, by an earlier version perhaps.
+    requirements: list[str] = []
+    if resume is None:
+        requirements = requirement_lines(required_checks or [], local_ci)
+        refuse_requirement_lines(sections.get("Evidence", ""))
     inputs = load_threads(threads)
     lines = commentable_lines(repository.root, base, head)
     # All anchors are checked before even token resolution or a forge read.
@@ -1685,7 +1717,8 @@ def post_review(
         seen.add(key)
     forge.validate_anchors(tuple(item.anchor for item in inputs))
     compose_review(
-        sections, inputs, [f"REV-{i + 1}" for i in range(len(inputs))]
+        sections, inputs, [f"REV-{i + 1}" for i in range(len(inputs))],
+        requirements,
     )
     snapshot = forge.snapshot(number)
     state = state_for(repository, snapshot)
@@ -1727,7 +1760,8 @@ def post_review(
     else:
         start = allocate_id(snapshot)
         ids = [f"REV-{start + i}" for i in range(len(inputs))]
-    complete_body = header + "\n\n" + compose_review(sections, inputs, ids)
+    complete_body = header + "\n\n" + compose_review(
+        sections, inputs, ids, requirements)
     # The outcome describes the review as the command's latest read after
     # publishing shows it (#184 decision 7). ``state`` is derived from that
     # read, and is ``None`` until it succeeds and while a later read is
@@ -2052,6 +2086,30 @@ def refuse_kind_for_state(kind: str | None, state: dict) -> None:
         )
 
 
+def refuse_ci_exception(
+    state: dict, head: str, entries: list[dict], ci: dict,
+    pr_checks: str | None,
+) -> None:
+    """Refuse a permission for another head, or for an entry that does not
+    block the merge now (§7.6, #272)."""
+    current = state["target"]["head"]
+    if head != current:
+        raise GateError(f"--head is not the pull request's head {current}")
+    extra = count_entries(entries) - count_entries(
+        ci_blockers(state, ci, pr_checks))
+    if extra:
+        raise GateError(
+            "these CI entries do not block the merge at this moment: "
+            + "; ".join(
+                " ".join([key[0], *(
+                    f"{name}={json.dumps(value)}" for name, value
+                    in zip(CI_ENTRY_FIELDS[key[0]], key[1:])
+                )])
+                for key in extra
+            )
+        )
+
+
 def record_value(value: str | None) -> str | None:
     """A derived Decision record value as an outcome records it (REV-13).
 
@@ -2073,6 +2131,8 @@ def post_decision(
     merge_instruction: str | None = None,
     kind: str | None = None,
     recommendation: str | None = None,
+    head: str | None = None,
+    ci_exception: str | None = None,
 ) -> dict:
     header = render_line("decision", finding=finding, budget=budget)
     body = body.strip()
@@ -2085,6 +2145,12 @@ def post_decision(
         raise MagiSquadError(
             "decision body must not open with a Decision record line; use"
             " --kind and --recommendation"
+        )
+    if any((option is not None) != (kind == "ci-exception")
+           for option in (head, ci_exception)):
+        raise MagiSquadError(
+            "--kind ci-exception requires --head and --ci-exception, and no"
+            " other decision takes them"
         )
     if merge_instruction is not None:
         if kind is not None or recommendation is not None:
@@ -2121,8 +2187,17 @@ def post_decision(
         problem = record_conflict(kind, finding, budget, task)
         if problem:
             raise MagiSquadError(problem)
+        if ci_exception is not None:
+            try:
+                value = decode_json(ci_exception)
+            except RecursionError:
+                raise MagiSquadError(
+                    "the --ci-exception file is nested too deeply"
+                ) from None
+            entries = ci_entries(value)
+            body = render_ci_exception(head, entries) + "\n\n" + body
         body = render_record(kind, recommendation) + "\n\n" + body
-    snapshot = forge.snapshot(number)
+    snapshot = forge.snapshot(number, with_checks=kind == "ci-exception")
     if task is not None:
         # Before the decision is posted, so its Task can always be mirrored.
         refuse_partial_closing(snapshot.pr.evidence.body, task, "Task")
@@ -2130,6 +2205,11 @@ def post_decision(
     if finding != "none":
         find_finding(state, finding)
     refuse_kind_for_state(kind, state)
+    if kind == "ci-exception":
+        refuse_ci_exception(
+            state, head, entries, head_ci(forge, snapshot, state),
+            repository.configuration.pr_checks,
+        )
     latest = state["decisions"][-1] if state["decisions"] else None
     # A repeated amendment repairs its mirror without a second decision or
     # budget effect.

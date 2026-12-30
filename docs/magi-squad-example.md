@@ -83,7 +83,9 @@ merge hold applies, the Implementer reports:
 It lists every optional finding with its disposition and any hold's item and
 reason, then waits for the Developer.
 
-When status permits merge, the Implementer checks all CI at that exact head.
+When status permits merge, the Implementer runs `pr merge`, which refuses until
+all CI has passed at that exact head; `merge_blockers` in `status --json` lists
+what still blocks it.
 A reported merge hold still requires the Developer's explicit merge instruction.
 It runs from the primary checkout:
 

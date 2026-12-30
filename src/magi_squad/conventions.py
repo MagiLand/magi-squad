@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timedelta
+import json
 import re
 from typing import Callable
 
 from .forge import (
-    Comment, Evidence, ReviewState, Snapshot, requested_state,
+    Comment, Evidence, ReviewState, Snapshot, requested_state, visible,
 )
-from .initialization import MagiSquadError, Configuration, Worktree
+from .initialization import (
+    MagiSquadError, Configuration, Worktree, decode_json,
+)
 
 PROTOCOL_VERSION = "0.5.0"
 TAG = f"AGENT_SQUAD/{PROTOCOL_VERSION}"
@@ -27,10 +31,10 @@ DECISION_RECORD = "Decision record"
 # The --kind values of a general decision.
 GENERAL_KINDS = (
     "task-approval", "task-amendment", "continuation", "budget",
-    "hold-release", "answer", "closing-pass",
+    "hold-release", "answer", "closing-pass", "ci-exception",
 )
 # Records, like standing instructions: they lift no gate (§7.6).
-RECORD_KINDS = ("task-approval", "hold-release")
+RECORD_KINDS = ("task-approval", "hold-release", "ci-exception")
 RECOMMENDATIONS = ("followed", "changed", "none")
 RECORD_LINE = re.compile(
     rf"{DECISION_RECORD}: kind=(?P<kind>finding|"
@@ -39,6 +43,24 @@ RECORD_LINE = re.compile(
     + "|".join(RECOMMENDATIONS)
     + r")"
 )
+# The line under the record line of a ``ci-exception`` (§7.6, #272): a JSON
+# object with the head and the CI entries that the Developer allowed.
+CI_EXCEPTION = "CI exception: "
+# The two lines that ``review post`` writes first in ``## Evidence`` (§7.3,
+# #272): the names of the checks that must pass before the merge, as a JSON
+# list, and whether the Reviewer accepts a local CI run.
+REQUIRED_CHECKS = "Required before merge:"
+LOCAL_CI = "Local CI:"
+LOCAL_CI_ANSWERS = ("accepted, ", "not accepted, ")
+# The entries of ``merge_blockers`` that come from the checks (§7.10), with
+# the fields that tell two entries of a kind apart.
+CI_ENTRY_FIELDS = {
+    "ci_check": ("name", "result"),
+    "ci_run": ("id",),
+    "ci_unavailable": (),
+    "ci_none": (),
+    "required_check": ("name", "result"),
+}
 # The line under a deferred finding's finding line (#197): body text that
 # review post composes from a --threads entry's ``deferred`` field, not a
 # tagged line.
@@ -298,6 +320,74 @@ def merge_hold_text(body: str) -> str | None:
     return section_content(body, "Merge hold", FALLBACK) or None
 
 
+def merge_requirements(body: str) -> tuple[tuple[str, ...], bool]:
+    """The checks that a review requires before the merge, and whether it
+    accepts a local CI run (§7.3, #272).
+
+    Only the first lines of ``## Evidence`` count, in the order in which
+    ``review post`` writes them. A ``Required before merge:`` line without a
+    JSON list, as earlier versions have it, is free text: it names no check,
+    and no line after it counts.
+    """
+    evidence = section(body, "Evidence", FALLBACK) or ""
+    lines = [line for line in evidence.split("\n")[1:] if line.strip()]
+    names: tuple[str, ...] = ()
+    if lines and lines[0].startswith(REQUIRED_CHECKS):
+        try:
+            value = decode_json(lines[0].removeprefix(REQUIRED_CHECKS))
+        except (ValueError, RecursionError):
+            value = None
+        if not isinstance(value, list) or not all(
+            isinstance(name, str) for name in value
+        ):
+            return (), False
+        names = tuple(dict.fromkeys(value))
+        del lines[0]
+    return names, bool(lines) and lines[0].startswith(
+        f"{LOCAL_CI} {LOCAL_CI_ANSWERS[0]}"
+    )
+
+
+def requirement_lines(
+    required_checks: list[str], local_ci: str | None,
+) -> list[str]:
+    """The first lines of ``## Evidence`` that a new review gets."""
+    lines = []
+    if required_checks:
+        if not all(name.strip() for name in required_checks):
+            raise MagiSquadError("--required-check needs a check name")
+        lines.append(
+            f"{REQUIRED_CHECKS} "
+            + json.dumps(list(dict.fromkeys(required_checks)))
+        )
+    if local_ci is not None:
+        text = local_ci.rstrip()
+        if local_ci.splitlines() != [local_ci] or not text.startswith(
+            LOCAL_CI_ANSWERS
+        ):
+            raise MagiSquadError(
+                "--local-ci needs one line that begins with 'accepted, ' or"
+                " 'not accepted, ' and gives the reason"
+            )
+        lines.append(f"{LOCAL_CI} {text}")
+    return lines
+
+
+def refuse_requirement_lines(evidence: str) -> None:
+    """Refuse an Evidence text that has a line which only the options of
+    ``review post`` write, also as a list item or in emphasis."""
+    for line in evidence.splitlines():
+        text = re.sub(r"^[\s*+_`-]+", "", line)
+        for start, option in (
+            (REQUIRED_CHECKS, "--required-check"), (LOCAL_CI, "--local-ci"),
+        ):
+            if text.startswith(start):
+                raise MagiSquadError(
+                    f"--evidence file must not have a line that begins with"
+                    f" {start!r}; use {option}"
+                )
+
+
 def validate_pr_body(body: str) -> None:
     names = [h[0] for h in headings(body)]
     if names.count("Task") != 1 or names.count("Implementation report") != 1:
@@ -514,7 +604,79 @@ def decision_record(
     )
     if problem:
         return "unknown", "unknown", problem
+    if match["kind"] == "ci-exception":
+        try:
+            read_ci_exception(prose)
+        except MagiSquadError as error:
+            return "unknown", "unknown", str(error)
     return match["kind"], match["recommendation"], None
+
+
+def ci_entry(value: object) -> dict:
+    """One CI entry of ``merge_blockers``, without its message and flag."""
+    kind = value.get("kind") if isinstance(value, dict) else None
+    fields = (
+        CI_ENTRY_FIELDS.get(kind) if isinstance(kind, str) else None
+    )
+    if fields is None or any(name not in value for name in fields):
+        raise MagiSquadError(
+            "a CI entry is an entry of merge_blockers with the kind "
+            + ", ".join(CI_ENTRY_FIELDS) + " and that kind's fields"
+        )
+    # A field that the entry would lose could be a limit that somebody set.
+    extra = {"name", "result", "id"} & set(value) - set(fields)
+    if extra:
+        raise MagiSquadError(
+            f"a CI entry of kind {kind} has no {' or '.join(sorted(extra))}"
+        )
+    results = (
+        ("failed", "pending") if kind == "ci_check" else ("skipped", None)
+    )
+    if (
+        "name" in fields and not isinstance(value["name"], str)
+        or "result" in fields and value["result"] not in results
+        or "id" in fields and type(value["id"]) is not int
+    ):
+        raise MagiSquadError(f"invalid field in a CI entry of kind {kind}")
+    return {"kind": kind, **{name: value[name] for name in fields}}
+
+
+def ci_entries(value: object) -> list[dict]:
+    if not isinstance(value, list) or not value:
+        raise MagiSquadError(
+            "a CI exception needs a JSON list with at least one CI entry"
+        )
+    return [ci_entry(entry) for entry in value]
+
+
+def count_entries(entries: list[dict]) -> Counter[tuple]:
+    """How often each CI entry occurs: two checks can have one name."""
+    return Counter(
+        (e["kind"], *(e[name] for name in CI_ENTRY_FIELDS[e["kind"]]))
+        for e in entries
+    )
+
+
+def render_ci_exception(head: str, entries: list[dict]) -> str:
+    return CI_EXCEPTION + json.dumps({"head": head, "blockers": entries})
+
+
+def read_ci_exception(prose: str) -> dict:
+    """The head and the CI entries of a ``ci-exception``, from its decision
+    record line on (§7.6, #272)."""
+    line = first_line(prose.partition("\n")[2].lstrip("\r\n"))
+    try:
+        if not line.startswith(CI_EXCEPTION):
+            raise MagiSquadError("it does not follow the decision record")
+        value = decode_json(line.removeprefix(CI_EXCEPTION))
+        if not isinstance(value, dict) or set(value) != {"head", "blockers"}:
+            raise MagiSquadError("it needs exactly head and blockers")
+        head = value["head"]
+        if not isinstance(head, str) or re.fullmatch(SHA, head) is None:
+            raise MagiSquadError("head is no full commit SHA")
+        return {"head": head, "blockers": ci_entries(value["blockers"])}
+    except (MagiSquadError, ValueError, RecursionError) as error:
+        raise MagiSquadError(f"malformed CI exception line: {error}") from None
 
 
 def validate_merge_directive(
@@ -918,13 +1080,14 @@ def derive(
     stops = []
     extensions = []
     local_result = None
+    ci_exception = None
     for comment in sorted(snapshot.conversation, key=order):
         parsed = tagged(
             comment, {"decision", "stop", "local_ci", "extension"}
         )
         if parsed and parsed.kind == "local_ci":
-            # Reported only: no gate, next action, approval condition, or
-            # budget reads it (§7.9, #236).
+            # No gate, next action, approval condition, or budget reads it
+            # (§7.9, #236); merge_blockers does (§7.10, #272).
             if parsed.fields["head"] == pr.head:
                 local_result = {
                     "id": comment.id,
@@ -968,6 +1131,14 @@ def derive(
                 )
                 if problem:
                     diagnostic("malformed_decision_record", comment, problem)
+                elif entry["kind"] == "ci-exception":
+                    # Only the latest one for the current head counts.
+                    exception = read_ci_exception(prose)
+                    if exception["head"] == pr.head:
+                        ci_exception = {
+                            "id": comment.id, "author": comment.author,
+                            "created_at": comment.created_at, **exception,
+                        }
                 decisions.append(entry)
             else:
                 stops.append(entry)
@@ -1230,6 +1401,7 @@ def derive(
                 f' {fields["base"]} --verdict {fields["verdict"]} --summary'
                 " <file> --verified-dispositions <file> [--merge-hold <file>]"
                 " [--standards <file>] [--spec <file>] [--evidence <file>]"
+                " [--required-check <name>]... [--local-ci <text>]"
                 " --threads <file>"
                 if entry["current"]
                 else (
@@ -1248,8 +1420,9 @@ def derive(
         finding.update(thread_state(finding))
 
     latest = reviews[-1] if reviews else None
-    # Standing instructions, Task approvals, and hold releases are records:
-    # they lift no stop, settle no question, and are no design decision.
+    # Standing instructions, Task approvals, hold releases, and CI
+    # exceptions are records: they lift no stop, settle no question, and are
+    # no design decision.
     ordinary_decisions = [
         d for d in decisions
         if not d["merge_directive"] and d["kind"] not in RECORD_KINDS
@@ -1499,6 +1672,7 @@ def derive(
         "effective_task": effective_task,
         "merge_instruction": merge_instruction,
         "merge_hold": merge_hold,
+        "ci_exception": ci_exception,
         "closing_pass": closing_pass,
         "review_start": config.review_start or "checks_passed",
         "local_ci": None if config.local_ci is None else {
@@ -1537,3 +1711,131 @@ def derive(
         ],
         "diagnostics": diagnostics,
     }
+
+
+def merge_blockers(
+    state: dict, ci: dict, pr_checks: str | None,
+) -> list[dict]:
+    """Everything that keeps ``pr merge`` from merging now (§7.10, #272).
+
+    ``status`` shows the list and ``pr merge`` decides by it. ``flag`` is the
+    option with which ``pr merge`` goes past an entry at this moment.
+    """
+    return [*review_blockers(state), *ci_blockers(state, ci, pr_checks)]
+
+
+def hold_in_one_line(hold: dict) -> str:
+    """The review and the text of a merge hold, for a one-line message."""
+    text = " ".join(hold["text"].splitlines())
+    return f'merge hold in review {hold["review_id"]}: {text}'
+
+
+def review_blockers(state: dict) -> list[dict]:
+    """The entries that do not come from the checks."""
+    def blocker(kind: str, message: str, flag: str | None = None) -> dict:
+        return {"kind": kind, "message": message, "flag": flag}
+
+    found = [
+        blocker("not_approved", reason)
+        for reason in state["approval"]["reasons"]
+    ]
+    if state["gates"]["unaddressed_findings"]:
+        found.append(blocker(
+            "unaddressed_findings",
+            "unaddressed_findings: " + ", ".join(state["unaddressed_findings"])
+        ))
+    if state["pr"]["state"] != "open" or state["pr"]["merged"]:
+        found.append(blocker("not_open", "PR is not open"))
+    hold = state.get("merge_hold")
+    if hold:
+        found.append(blocker(
+            "merge_hold", f"{hold_in_one_line(hold)}; "
+            "Developer review and explicit --accept-merge-hold required",
+            "--accept-merge-hold" if hold["released"] else None,
+        ))
+    if state["reviews"] and (
+        state["target"]["base_tip"] != state["reviews"][-1]["base"]
+    ):
+        # No flag, although --accept-moved-base accepts it: no record says
+        # that the Developer did.
+        found.append(blocker(
+            "base_moved",
+            "base branch moved since the approving review; merge the base"
+            " into the PR branch and review the new head, or ask the"
+            " Developer for explicit --accept-moved-base"
+        ))
+    return found
+
+
+def ci_blockers(state: dict, ci: dict, pr_checks: str | None) -> list[dict]:
+    """The entries that come from the checks in ``ci``, the record of §7.9."""
+    def shown(text: str) -> str:
+        # Forge text: anyone may post a status under any name. It stays on
+        # one line, also for str.splitlines().
+        text = visible(text).replace("\n", "\\x0a")
+        return text.replace("\u2028", "\\u2028").replace(
+            "\u2029", "\\u2029")
+
+    head, summary, checks = ci["head"], ci["summary"], ci["checks"]
+    latest = state["reviews"][-1] if state["reviews"] else None
+    required, accepts_local = (
+        merge_requirements(latest["body"]) if latest else ((), False)
+    )
+    found = [
+        {"kind": "ci_check", "name": c["name"], "result": c["result"],
+         "message": f'check "{shown(c["name"])}" at {head} is'
+                    f' {c["result"]}'}
+        for c in checks if c["result"] in ("failed", "pending")
+    ]
+    found += [
+        {"kind": "ci_run", "id": run["id"],
+         "message": f'workflow run {run["id"]} at {head} has not completed'
+                    f' ({shown(run["status"])})'}
+        for run in ci["unfinished_runs"]
+    ]
+    if summary == "unavailable":
+        found.append({
+            "kind": "ci_unavailable",
+            "message": f"the checks at {head} cannot be read:"
+                       f' {shown(ci["reason"])}',
+        })
+    if summary == "none" and pr_checks != "none":
+        found.append({
+            "kind": "ci_none",
+            "message": f"no check was found at {head}; a repository that runs"
+                       ' no checks on pull requests has the line "pr_checks":'
+                       ' "none" in .agent-squad/config.json, and the'
+                       " Developer decides about it",
+        })
+    # What cannot be read cannot be missed.
+    for name in required if summary != "unavailable" else ():
+        results = [c["result"] for c in checks if c["name"] == name]
+        found += [
+            {"kind": "required_check", "name": name, "result": result,
+             "message": f'check "{shown(name)}", which review'
+                        f' {latest["id"]} requires, '
+                        + ("was skipped" if result else "was not found")
+                        + f" at {head}"}
+            for result in (results or [None]) if result in ("skipped", None)
+        ]
+    local = state["local_ci"]
+    local_pass = bool(
+        accepts_local and local and local["result"]
+        and local["result"]["result"] == "passed"
+        and summary == "pending" and not any(c["running"] for c in checks)
+    )
+    exception = state["ci_exception"]
+    allowed = count_entries(exception["blockers"] if exception else [])
+    for entry in found:
+        key = next(iter(count_entries([entry])))
+        entry["flag"] = None
+        if allowed[key]:
+            allowed[key] -= 1
+            entry["flag"] = "--accept-ci-exception"
+        elif local_pass and (
+            entry["kind"] == "ci_run" or entry.get("result") == "pending"
+            or entry["kind"] == "required_check" and entry["result"] is None
+            and ci["unfinished_runs"]
+        ):
+            entry["flag"] = "--accept-local-ci"
+    return found
