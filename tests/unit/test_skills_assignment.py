@@ -264,6 +264,10 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "`inbox --implementer <its name> --json` at the moment when "
                 "the skill would let it become idle; a wait for CI is no "
                 "such moment.",
+                "when it has not begun that issue, it does what §12.2 rule 1 "
+                "says for the line `issue=<N>`, and when `start` is null, it "
+                "does not begin the issue: it asks the Developer whether it "
+                "should,",
                 "It never runs the command to wait for a change or to watch "
                 "a Reviewer.",
                 "An Implementer that owns one unfinished issue becomes idle "
@@ -390,7 +394,7 @@ class AssignmentDocumentTests(unittest.TestCase):
             "or handoff status. The only things the CLI writes locally",
             "although neither writes to the forge, because both change",
             "with `pr` null (§5.2, #128). It writes nothing to the forge.",
-            "and do nothing else first",
+            "without doing anything else first;",
             "with three exceptions",
         ):
             with self.subTest(old=old):
