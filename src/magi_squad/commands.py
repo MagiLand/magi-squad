@@ -94,6 +94,7 @@ from .forge import (
     visible,
 )
 from .initialization import (
+    FETCHED_HISTORY,
     MagiSquadError,
     GateError,
     Repository,
@@ -136,10 +137,11 @@ def read_file(path: str) -> str:
 
 
 def is_ancestor(root: Path, earlier: str, later: str) -> bool:
-    return (
-        run_git(root, "merge-base", "--is-ancestor", earlier, later).returncode
-        == 0
-    )
+    """Whether the fetched history, without local replacements, says so."""
+    return run_git(
+        root, "merge-base", "--is-ancestor", earlier, later,
+        environment={**os.environ, **FETCHED_HISTORY},
+    ).returncode == 0
 
 
 def review_base(repository: Repository, pr: PullRequest) -> tuple[str, str]:
@@ -163,7 +165,13 @@ def review_base(repository: Repository, pr: PullRequest) -> tuple[str, str]:
     )
     # The forge's PR base SHA can lag behind the branch. Ancestry and the
     # review target use the fetched tip, not that informational snapshot.
-    return tip, git_output(repository.root, "merge-base", tip, pr.head)
+    # A commit that is replaced only locally must not hide that the base moved.
+    found = run_git(
+        repository.root, "merge-base", tip, pr.head,
+        environment={**os.environ, **FETCHED_HISTORY})
+    if found.returncode:
+        raise MagiSquadError(found.stderr.strip() or found.stdout.strip())
+    return tip, found.stdout.strip()
 
 
 def bare_git(
@@ -189,7 +197,10 @@ def bare_git(
     )
 
     def git(*arguments: str) -> subprocess.CompletedProcess[str]:
-        return run_git(folder, *arguments, environment=environment)
+        done = run_git(folder, *arguments, environment=environment)
+        if done.returncode and not done.stderr.strip():
+            done.stderr = f"git {arguments[0]} exited {done.returncode}"
+        return done
 
     made = git("init", "--quiet", "--bare", "--template=",
                f"--object-format={object_format}")
@@ -257,8 +268,13 @@ def updated_from(
     if not ancestor(reviewed, commit):
         raise MagiSquadError(
             f"it does not contain the reviewed commit {reviewed}")
-    parents = answer(
-        "rev-list", "--parents", "--max-count=1", commit).split()[1:]
+    named, *parents = answer(
+        "rev-list", "--parents", "--max-count=1", commit).split() or [""]
+    if named != commit or any(
+        re.fullmatch(SHA, parent) is None or len(parent) != len(commit)
+        for parent in parents
+    ):
+        raise MagiSquadError("Git gave no full record of its parents")
     if len(parents) != 2:
         raise MagiSquadError(
             f"it has {len(parents)} parent{'s' * (len(parents) != 1)}, not"

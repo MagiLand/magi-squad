@@ -2,6 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
+import subprocess
 import unittest
 
 from tests._support import add_src_to_path
@@ -11,11 +12,14 @@ from tests.unit.test_conventions import (
 
 add_src_to_path()
 
+from magi_squad.commands import updated_from  # noqa: E402
 from magi_squad.conventions import (  # noqa: E402
     derive, render_line, review_blockers,
 )
 from magi_squad.forge import Snapshot  # noqa: E402
-from magi_squad.initialization import Worktree  # noqa: E402
+from magi_squad.initialization import (  # noqa: E402
+    MagiSquadError, Worktree,
+)
 
 UPDATES = [{"head": "1" * 40, "base": "2" * 40}, {"head": J, "base": A}]
 REASON = f"{J} is no base update: a reason"
@@ -39,13 +43,15 @@ class BaseUpdateTests(unittest.TestCase):
             base_tip=tip, updates=updates)
 
     def test_the_approval_names_its_commit_and_the_updates(self) -> None:
-        state = self.state(
-            snapshot(reviews=(review(10),), head=J), (UPDATES, None))
-        self.assertEqual(self.asked, [H])
-        self.assertEqual(state["approval"], {
-            "approved": True, "reasons": [], "reviewed_head": H,
-            "base_updates": UPDATES, "not_carried": None})
-        self.assertEqual(state["next_action"], "approved")
+        for updates in (UPDATES[1:], UPDATES):
+            with self.subTest(count=len(updates)):
+                state = self.state(
+                    snapshot(reviews=(review(10),), head=J), (updates, None))
+                self.assertEqual(self.asked, [H])
+                self.assertEqual(state["approval"], {
+                    "approved": True, "reasons": [], "reviewed_head": H,
+                    "base_updates": updates, "not_carried": None})
+                self.assertEqual(state["next_action"], "approved")
         # The review itself stays one of another head.
         self.assertFalse(state["reviews"][0]["current"])
         self.assertIsNone(state["current_review_unacted"])
@@ -114,6 +120,20 @@ class BaseUpdateTests(unittest.TestCase):
                 self.assertEqual(
                     [entry["kind"] for entry in review_blockers(state)],
                     ["base_moved"] * moved)
+
+    def test_the_record_of_the_parents_must_be_complete(self) -> None:
+        def git(*arguments: str) -> subprocess.CompletedProcess[str]:
+            answers = {"rev-list": record, "merge-tree": A, "rev-parse": A}
+            return subprocess.CompletedProcess(
+                arguments, 0, answers.get(arguments[0], ""), "")
+
+        record = f"{J} {H} {A}\n"
+        self.assertEqual(updated_from(git, J, H, A), (H, A))
+        for record in (f"{J} {H} {A[:12]}", f"{H} {H} {A}",
+                       f"{J} {H} {'a' * 64}", ""):
+            with self.subTest(record=record), self.assertRaisesRegex(
+                    MagiSquadError, "no full record of its parents"):
+                updated_from(git, J, H, A)
 
 
 if __name__ == "__main__":

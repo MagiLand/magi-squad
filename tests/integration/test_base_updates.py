@@ -3,7 +3,9 @@
 import json
 import os
 from pathlib import Path
+import shlex
 import shutil
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -25,6 +27,13 @@ CONCLUSIONS = {
 }
 
 
+# Git 2.38 and later. An older one recognizes no base update, so only the
+# test of that case can run with it.
+USAGE = subprocess.run(
+    ["git", "merge-tree", "-h"], capture_output=True, text=True)
+COMPUTES_MERGES = "--write-tree" in USAGE.stdout + USAGE.stderr
+
+
 class BaseUpdateContract:
     """One open PR whose repository runs checks."""
 
@@ -33,6 +42,9 @@ class BaseUpdateContract:
     dismissed = "forge review state is not APPROVED"
 
     def setUp(self) -> None:
+        if not COMPUTES_MERGES and self._testMethodName != (
+                "test_a_git_that_cannot_compute_the_merge"):
+            self.skipTest("this Git has no merge-tree --write-tree")
         self.f = f = self.fixture()
         self.addCleanup(f.close)
         f.initialize()
@@ -144,14 +156,14 @@ class BaseUpdateContract:
 
     # What carries over.
 
-    def updates_until_the_merge(self, method: str) -> None:
+    def updates_until_the_merge(self, count: int, method: str) -> None:
         self.configure(merge_method=method)
         self.open()
         self.approve()
         self.seed(self.reviewed, ("unit", "passed"))
         self.assertEqual(self.entries(), [])
         updates = []
-        for number in range(3):
+        for number in range(count):
             base = self.move(f"base{number}.py")
             self.assertEqual(self.entries(), [MOVED])
             self.assertIn("base branch moved", self.merge(expected=4)["error"])
@@ -177,11 +189,17 @@ class BaseUpdateContract:
             else "verified by tree identity"))
         self.assertTrue(all(step["ok"] for step in result["cleanup"]))
 
+    def test_one_update_keeps_the_approval_until_a_merge(self) -> None:
+        self.updates_until_the_merge(1, "merge")
+
+    def test_one_update_keeps_the_approval_until_a_squash(self) -> None:
+        self.updates_until_the_merge(1, "squash")
+
     def test_updates_keep_the_approval_until_a_merge(self) -> None:
-        self.updates_until_the_merge("merge")
+        self.updates_until_the_merge(3, "merge")
 
     def test_updates_keep_the_approval_until_a_squash(self) -> None:
-        self.updates_until_the_merge("squash")
+        self.updates_until_the_merge(3, "squash")
 
     def test_an_approval_without_an_instruction_stays_approved(self) -> None:
         self.open()
@@ -194,9 +212,16 @@ class BaseUpdateContract:
     def test_a_hold_keeps_its_release(self) -> None:
         self.open()
         self.approve(hold="Item 3: rules.")
-        self.f.decision(kind="hold-release")
+        self.seed(self.reviewed, ("unit", "passed"))
         self.move("base.py")
+        # What the skill's checklist for an update tells apart by the flag.
+        self.assertEqual(
+            self.entries(), [{"kind": "merge_hold", "flag": None}, MOVED])
+        self.f.decision(kind="hold-release")
+        released = {"kind": "merge_hold", "flag": "--accept-merge-hold"}
+        self.assertEqual(self.entries(), [released, MOVED])
         self.seed(self.update(), ("unit", "passed"))
+        self.assertEqual(self.entries(), [released])
         self.assertIn("merge hold", self.merge(expected=4)["error"])
         self.assertTrue(self.merge("--accept-merge-hold")["merged"])
 
@@ -603,6 +628,42 @@ class BaseUpdateContract:
         self.assertIn(base, f.git("rev-list", "--parents", "-n", "1", head))
         self.not_carried(head, "it has 1 parent, not two")
 
+    def replace(self, commit: str, *parents: str) -> None:
+        """Show the local Git ``commit`` with other parents."""
+        f = self.f
+        f.git("replace", commit, f.git(
+            "commit-tree", f"{commit}^{{tree}}", "-m", "test: replacement",
+            *(word for parent in parents for word in ("-p", parent))))
+
+    def test_a_replaced_update_does_not_hide_a_moved_base(self) -> None:
+        f = self.f
+        self.open()
+        self.approve()
+        base = self.move("base.py")
+        head = self.update()
+        self.seed(head, ("unit", "passed"))
+        tip = self.move("tip.py")
+        self.replace(head, self.reviewed, tip)
+        self.assertEqual(f.git("merge-base", head, tip), tip)
+        self.carried((head, base))
+        self.assertEqual(self.entries(), [MOVED])
+        self.assertFalse(self.merge(expected=4).get("merged"))
+
+    def test_a_replaced_base_does_not_make_a_review_valid(self) -> None:
+        f = self.f
+        f.git("switch", "-c", "develop")
+        f.base = self.move("unreleased.py")
+        self.open()
+        self.retarget("develop")
+        self.approve()
+        self.seed(self.reviewed, ("unit", "passed"))
+        self.retarget("main")
+        f.git("switch", "main")
+        tip = self.move("base.py")
+        self.replace(tip, f.base)
+        self.assertEqual(f.git("merge-base", f.base, tip), f.base)
+        self.assertEqual(self.not_carried(None)["reviews"], [])
+
     def test_status_leaves_the_repository_as_it_was(self) -> None:
         f = self.f
         self.open()
@@ -626,22 +687,23 @@ class BaseUpdateContract:
         f = self.f
         self.open()
         self.approve()
-        base = self.move("base.py")
+        self.move("base.py")
         head = self.update()
-        self.carried((head, base))
         # A stand-in, not an older Git: it refuses the one command.
         real = shutil.which("git", path=f.env["PATH"])
         stand_in = f.bin / "git"
-        for command, reason in (
-            ("merge-tree", "which needs Git 2.38 or later: usage: old git"),
-            ("init", "usage: old git"),
-            ("rev-list", "usage: old git"),
+        for command, said, reason in (
+            ("merge-tree", "usage: old git",
+             "which needs Git 2.38 or later: usage: old git"),
+            ("init", "usage: old git", "usage: old git"),
+            ("rev-list", "usage: old git", "usage: old git"),
+            ("rev-list", "", "git rev-list exited 129"),
         ):
-            with self.subTest(command=command):
+            with self.subTest(command=command, said=said):
                 stand_in.write_text(
                     '#!/bin/sh\nif [ "$1" = ' + command + " ]; then\n"
-                    '  echo "usage: old git" >&2; exit 129\nfi\n'
-                    f'exec {real} "$@"\n')
+                    f'  printf "{said}" >&2; exit 129\nfi\n'
+                    f'exec {shlex.quote(real)} "$@"\n')
                 stand_in.chmod(0o755)
                 state = self.not_carried(head, reason)
                 self.assertEqual(state["next_action"], "launch_review")
