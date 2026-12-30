@@ -153,6 +153,9 @@ class Configuration:
     # field absent, which means the default that the two properties give.
     review_extension_step: int | None = None
     automatic_review_extensions: int | None = None
+    # Whether pull requests are expected to have checks (spec §9, #272);
+    # None: field absent, which means ``expected``.
+    pr_checks: str | None = None
 
     @property
     def extension_step(self) -> int:
@@ -192,7 +195,7 @@ class Configuration:
                 "developer_accounts", "identity_mode", "approver_accounts",
                 "pr_hold_label", "review_before_merge_paths",
                 "review_start", "local_ci", "review_extension_step",
-                "automatic_review_extensions",
+                "automatic_review_extensions", "pr_checks",
             },
             path="configuration",
         )
@@ -328,6 +331,9 @@ class Configuration:
                 ("automatic_review_extensions", 0),
             )
         )
+        checks = data.get("pr_checks")
+        if "pr_checks" in data and checks not in ("expected", "none"):
+            raise ConfigurationError("pr_checks must be expected or none")
         return cls(
             2,
             ForgeConfiguration(**forge),
@@ -348,6 +354,7 @@ class Configuration:
             local,
             step,
             automatic,
+            checks,
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -363,7 +370,7 @@ class Configuration:
         for field in (
             "pr_hold_label", "review_before_merge_paths", "review_start",
             "local_ci", "review_extension_step",
-            "automatic_review_extensions",
+            "automatic_review_extensions", "pr_checks",
         ):
             if value[field] is None:
                 del value[field]

@@ -16,8 +16,10 @@ import tempfile
 import uuid
 from typing import Callable, Iterator, Literal, TypedDict
 
-from .commands import is_ancestor, state_for
-from .conventions import SHA, approved_review_head, closes_issue
+from .commands import ci_record, is_ancestor, state_for
+from .conventions import (
+    SHA, approved_review_head, closes_issue, merge_blockers, review_blockers,
+)
 from .forge import ForgeError, Forge, MergeRefused, PullRequest
 from .herdr import HerdrClient, HerdrError
 from .initialization import (
@@ -691,37 +693,49 @@ def load_merge_record(repository: Repository, pr: int) -> dict | None:
 
 def check_merge_gate(
     state: dict, *, accept_moved_base: bool, accept_merge_hold: bool = False,
+    accept_ci_exception: bool = False, accept_local_ci: bool = False,
+    blockers: list[dict] | None = None,
 ) -> bool:
-    reasons = list(state["approval"]["reasons"])
-    if state["gates"]["unaddressed_findings"]:
-        reasons.append(
-            "unaddressed_findings: " + ", ".join(state["unaddressed_findings"])
-        )
-    if state["pr"]["state"] != "open" or state["pr"]["merged"]:
-        reasons.append("PR is not open")
-    hold = state.get("merge_hold")
-    if hold and not accept_merge_hold:
-        reasons.append(
-            f'merge hold in review {hold["review_id"]}: {hold["text"]}; '
-            "Developer review and explicit --accept-merge-hold required"
-        )
-    elif hold and not hold["released"]:
-        reasons.append(
-            f'merge hold in review {hold["review_id"]}: {hold["text"]}; '
-            "--accept-merge-hold requires a hold-release decision newer than"
-            " that review: record the Developer's release with decision post"
-            " --finding none --kind hold-release --recommendation"
-            " <followed|changed|none>"
-        )
+    """Refuse the merge over every blocker that no given option accepts, and
+    report whether the base moved (§7.10).
+
+    ``merge_pr`` gives the whole ``merge_blockers`` list; without one, only
+    the entries that do not come from the checks are decided.
+    """
+    if blockers is None:
+        blockers = review_blockers(state)
+    given = {
+        flag for flag, accepted in (
+            ("--accept-merge-hold", accept_merge_hold),
+            ("--accept-ci-exception", accept_ci_exception),
+            ("--accept-local-ci", accept_local_ci),
+        ) if accepted
+    }
+    moved = any(entry["kind"] == "base_moved" for entry in blockers)
+    refused = [
+        entry for entry in blockers
+        if not (accept_moved_base if entry["kind"] == "base_moved"
+                else entry["flag"] in given)
+    ]
+    reasons = []
+    for entry in refused:
+        message, flag = entry["message"], entry["flag"]
+        if entry["kind"] == "merge_hold" and accept_merge_hold:
+            hold = state["merge_hold"]
+            message = (
+                f'merge hold in review {hold["review_id"]}: {hold["text"]}; '
+                "--accept-merge-hold requires a hold-release decision newer"
+                " than that review: record the Developer's release with"
+                " decision post --finding none --kind hold-release"
+                " --recommendation <followed|changed|none>"
+            )
+        elif entry["kind"] != "merge_hold" and flag is not None:
+            message += f" ({flag} was not given)"
+        reasons.append(message)
+    if [entry["kind"] for entry in refused] == ["base_moved"]:
+        raise GateError(reasons[0])
     if reasons:
         raise GateError("pr merge refused: " + "; ".join(reasons))
-    moved = state["target"]["base_tip"] != state["reviews"][-1]["base"]
-    if moved and not accept_moved_base:
-        raise GateError(
-            "base branch moved since the approving review; merge the base"
-            " into the PR branch and review the new head, or ask the"
-            " Developer for explicit --accept-moved-base"
-        )
     return moved
 
 
@@ -1191,6 +1205,7 @@ def complete_merge(
 def merge_pr(
     repository: Repository, forge: Forge, pr: int,
     *, accept_moved_base: bool = False, accept_merge_hold: bool = False,
+    accept_ci_exception: bool = False, accept_local_ci: bool = False,
 ) -> dict:
     def refuse_merged(merged: PullRequest) -> None:
         if not merged.merged:
@@ -1222,21 +1237,28 @@ def merge_pr(
         forge.branch_rules(opened.base_branch)
         if forge.can_read_branch_rules else {"visibility": "not visible"}
     )
-    # Read authority after the potentially slow rules lookup. If that read
-    # fails, the PR alone is read once more: the forge may have merged it
-    # meanwhile, and then the refusal with its command is the answer.
+    # Read authority after the potentially slow rules lookup, and the checks
+    # last, at the head that the merge request names. If either read fails,
+    # the PR alone is read once more: the forge may have merged it meanwhile,
+    # and then the refusal with its command is the answer. A refused read of
+    # the checks is no failure but the summary ``unavailable``.
     try:
         snapshot = forge.snapshot(pr)
+        refuse_merged(snapshot.pr)
+        state = state_for(repository, snapshot)
+        target = state["target"]
+        ci = ci_record(forge, target["head"])
     except ForgeError:
         refuse_merged(forge.pr(pr))
         raise
-    refuse_merged(snapshot.pr)
-    state = state_for(repository, snapshot)
     moved = check_merge_gate(
         state, accept_moved_base=accept_moved_base,
         accept_merge_hold=accept_merge_hold,
+        accept_ci_exception=accept_ci_exception,
+        accept_local_ci=accept_local_ci,
+        blockers=merge_blockers(
+            state, ci, repository.configuration.pr_checks),
     )
-    target = state["target"]
     method = repository.configuration.merge_method
     result = {
         "pr": pr, "head": target["head"], "merge_method": method,

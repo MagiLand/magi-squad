@@ -21,7 +21,7 @@ from . import reviewer
 from . import skills
 from .conventions import (
     DISPOSITIONS, GENERAL_KINDS, RECOMMENDATIONS, SHA, VERIFICATIONS,
-    start_text,
+    merge_blockers, start_text,
 )
 from .doctor import diagnose
 from .forge import make_forge, visible
@@ -185,6 +185,8 @@ def parser() -> argparse.ArgumentParser:
     common(pr["merge"], role="implementer", mutation=True)
     pr["merge"].add_argument("--accept-moved-base", action="store_true")
     pr["merge"].add_argument("--accept-merge-hold", action="store_true")
+    pr["merge"].add_argument("--accept-ci-exception", action="store_true")
+    pr["merge"].add_argument("--accept-local-ci", action="store_true")
     common(pr["cleanup"], role="implementer", mutation=True)
     review = command("review", ("post",))["post"]
     common(review, role="reviewer", mutation=True)
@@ -195,6 +197,8 @@ def parser() -> argparse.ArgumentParser:
         review.add_argument("--" + name, required=True)
     for name in ("merge-hold", "standards", "spec", "evidence"):
         review.add_argument("--" + name)
+    review.add_argument("--required-check", action="append", default=[])
+    review.add_argument("--local-ci")
     review.add_argument("--resume", type=positive_argument)
     review.add_argument("--discard-draft", type=positive_argument)
     threads = command("thread", ("reply", "open", "resolve"))
@@ -227,6 +231,8 @@ def parser() -> argparse.ArgumentParser:
     )
     decision.add_argument("--kind", choices=GENERAL_KINDS)
     decision.add_argument("--recommendation", choices=RECOMMENDATIONS)
+    decision.add_argument("--head")
+    decision.add_argument("--ci-exception")
     decision.add_argument("--body", required=True)
     extend = command("budget", ("extend",))["extend"]
     common(extend, role="implementer", mutation=True)
@@ -438,6 +444,8 @@ def execute(
             repository, forge, args.pr,
             accept_moved_base=args.accept_moved_base,
             accept_merge_hold=args.accept_merge_hold,
+            accept_ci_exception=args.accept_ci_exception,
+            accept_local_ci=args.accept_local_ci,
         )
     if key == ("pr", "cleanup"):
         from .merging import cleanup_pr
@@ -467,6 +475,8 @@ def execute(
             decode_json(commands.read_file(args.threads)),
             args.resume,
             args.discard_draft,
+            required_checks=args.required_check,
+            local_ci=args.local_ci,
         )
     if key == ("thread", "reply"):
         return commands.reply_thread(
@@ -506,6 +516,9 @@ def execute(
             args.merge_instruction,
             args.kind,
             args.recommendation,
+            args.head,
+            commands.read_file(args.ci_exception)
+            if args.ci_exception else None,
         )
     if key == ("budget", "extend"):
         return commands.extend_budget(
@@ -536,7 +549,7 @@ def execute(
             forge, args.pr, args.wait, merge_commit=args.merge_commit,
             failed_logs=args.failed_logs,
         )
-    # Only the status report reads CI, in the same read where it can.
+    # Of these three only status reads CI, in the same read where it can.
     report_ci = key not in (("pr", "head"), ("pr", "reviews"))
     snapshot = forge.snapshot(args.pr, with_checks=report_ci)
     state = commands.state_for(
@@ -556,12 +569,15 @@ def execute(
         }
     from .owners import reported_pr_owner
 
-    # Reported beside the derived state; no other field depends on them
-    # (§7.9).
-    head = state["target"]["head"]
-    return {**state, "ci": commands.ci_record(
-        forge, head, snapshot.head_checks if head == snapshot.pr.head else None
-    ), "implementer": reported_pr_owner(repository, args.pr)}
+    # Reported beside the derived state; of its fields only merge_blockers
+    # depends on ci (§7.9).
+    ci = commands.head_ci(forge, snapshot, state)
+    return {
+        **state,
+        "merge_blockers": merge_blockers(
+            state, ci, repository.configuration.pr_checks),
+        "ci": ci, "implementer": reported_pr_owner(repository, args.pr),
+    }
 
 
 def one_line(text: str) -> str:
@@ -778,6 +794,12 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             ]
             if deferred:
                 print("Deferred findings: " + ", ".join(deferred))
+            if result["approval"]["approved"]:
+                for entry in result["merge_blockers"]:
+                    print(
+                        "Merge blocker: " + one_line(entry["message"])
+                        + (f' [{entry["flag"]}]' if entry["flag"] else "")
+                    )
             print(json.dumps(result, indent=2, default=json_default))
         elif args.group == "events":
             for line in events.report_lines(result):
@@ -920,6 +942,7 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
         text = str(error)
         if (args.group, getattr(args, "command", None)) in (
             ("pr", "rerun"), ("pr", "local-ci"), ("issue", "start"),
+            ("pr", "merge"), ("decision", "post"),
         ):
             # Any error of these commands may carry forge text: show its
             # control characters, whatever the kind of error (REV-5 of

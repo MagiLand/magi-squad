@@ -748,6 +748,11 @@ class LaunchContract:
         expected["status"]["local_ci"] = shape(None)
         # #128 added the owner.
         expected["status"]["implementer"] = shape("implementer")
+        # #272 added what blocks the merge, and the Developer's permission.
+        # The head has no review: three approval conditions do not hold.
+        expected["status"]["merge_blockers"] = shape([
+            {"kind": "not_approved", "message": "text", "flag": None}] * 3)
+        expected["status"]["ci_exception"] = shape(None)
         # #241 added the automatic extensions and two keys of the budget.
         expected["status"]["extensions"] = shape([])
         expected["status"]["budget"].update(

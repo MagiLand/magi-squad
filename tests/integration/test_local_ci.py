@@ -24,7 +24,7 @@ from unittest.mock import patch
 from tests._support import FakeClock, add_src_to_path
 from tests.forge_support import ForgeFixture, ForgejoFixture, is_write
 from tests.integration.test_ci_checks import (
-    check_run, commit_status, forgejo_status,
+    check_run, commit_status, forgejo_status, workflow_run,
 )
 
 add_src_to_path()
@@ -86,6 +86,13 @@ class LocalCIContract:
         raise NotImplementedError
 
     def failed(self) -> dict:
+        raise NotImplementedError
+
+    def skipped(self) -> dict:
+        raise NotImplementedError
+
+    def waiting_too(self) -> dict:
+        """A second check that waits for a runner."""
         raise NotImplementedError
 
     def seed(self, *rows: dict, sha: str | None = None) -> None:
@@ -1330,6 +1337,8 @@ class LocalCIContract:
         (self.out / "go").touch()
         self.assertTrue(self.checkout.exists())
         f.review("approved")
+        # Without its check, pr_checks of the fixture lets the head merge.
+        self.seed()
         merged = f.cli("pr", "merge", "--as", "implementer", "--pr", "1",
                        cwd=f.repo)
         self.assertTrue(merged["merged"])
@@ -1451,6 +1460,93 @@ class LocalCIContract:
         f.push("value = 5\n")
         self.assertIsNone(f.status()["local_ci"]["result"])
 
+    # A local pass at the merge (#272).
+
+    def merge(self, *options: str, expected: int = 4) -> dict:
+        return self.f.cli("pr", "merge", "--as", "implementer", "--pr", "1",
+                          *options, expected=expected, cwd=self.f.repo)
+
+    def flags(self) -> list[tuple]:
+        return [(entry["kind"], entry.get("name"), entry.get("result"),
+                 entry["flag"])
+                for entry in self.f.status()["merge_blockers"]]
+
+    def test_a_local_pass_lets_a_waiting_check_merge(self) -> None:
+        f, option = self.f, "--accept-local-ci"
+        self.assertEqual(self.local_ci()["result"], "passed")
+        name = f.status()["ci"]["checks"][0]["name"]
+        skipped = self.skipped()
+        other = skipped.get("name") or skipped["context"]
+        waiting = ("ci_check", name, "pending")
+
+        def refused(*expected: tuple) -> None:
+            self.assertEqual(self.flags(), list(expected))
+            before = len(self.writes())
+            self.merge(option)
+            self.assertEqual(len(self.writes()), before)
+
+        f.review("approved")
+        with self.subTest("a review that says nothing"):
+            refused((*waiting, None))
+        f.review("approved", options=("--local-ci", "not accepted, services"))
+        with self.subTest("a review that does not accept"):
+            refused((*waiting, None))
+        f.review("approved", sections={
+            "evidence": "Ran.\n\nThe line Local CI: accepted, x is missing."})
+        with self.subTest("a mention"):
+            refused((*waiting, None))
+        path = f.repo / ".agent-squad/config.json"
+        data = json.loads(path.read_text())
+        data["max_review_passes"] = 9
+        path.write_text(json.dumps(data))
+        f.review("approved", options=(
+            "--required-check", other, "--local-ci", "accepted, it covers"))
+        self.seed(self.waiting(WAITED), skipped)
+        with self.subTest("a skipped required check"):
+            refused((*waiting, option),
+                    ("required_check", other, "skipped", None))
+        with self.subTest("a missing one while no run is unfinished"):
+            self.seed(self.waiting(WAITED))
+            refused((*waiting, option), ("required_check", other, None, None))
+        f.review("approved", options=("--local-ci", "accepted, it covers"))
+        self.seed(self.running())
+        with self.subTest("a running check"):
+            refused((*waiting, None))
+        self.seed(self.waiting(WAITED), self.failed())
+        with self.subTest("a failed check"):
+            self.assertEqual({flag for *_, flag in self.flags()}, {None})
+            self.merge(option)
+        self.seed(self.waiting(WAITED))
+        self.assertEqual(self.flags(), [(*waiting, option)])
+        with self.subTest("without local_ci"):
+            self.configure()
+            refused((*waiting, None))
+            self.configure(wait_minutes=5, script=SCRIPT)
+        with self.subTest("a permission wins"):
+            f.cli("decision", "post", "--as", "implementer", "--pr", "1",
+                  "--finding", "none", "--kind", "ci-exception",
+                  "--recommendation", "none", "--head", self.head,
+                  "--ci-exception", f.write("exception.json", json.dumps(
+                      f.status()["merge_blockers"])),
+                  "--body", f.write("decision.md", "> Developer: merge."))
+            self.assertEqual(self.flags(),
+                             [(*waiting, "--accept-ci-exception")])
+            self.merge(option)
+            # Another check that waits is covered by the local pass alone.
+            self.seed(self.waiting(WAITED), self.waiting_too())
+            self.assertEqual({flag for *_, flag in self.flags()},
+                             {"--accept-ci-exception", option})
+            self.merge("--accept-ci-exception")
+        self.plan("exit 1")
+        self.assertEqual(self.local_ci()["result"], "failed")
+        with self.subTest("a later local run that failed"):
+            self.merge(option)
+        self.plan("exit 0")
+        self.assertEqual(self.local_ci()["result"], "passed")
+        self.assertIn(f"{option} was not given", self.merge()["error"])
+        self.assertTrue(self.merge(
+            option, "--accept-ci-exception", expected=0)["merged"])
+
     def test_a_real_run_is_the_result_status_reports(self) -> None:
         self.plan("exit 1")
         comment = self.local_ci()["comment"]
@@ -1468,6 +1564,38 @@ class GitHubLocalCITests(LocalCIContract, unittest.TestCase):
 
     def failed(self) -> dict:
         return check_run("lint", "failure")
+
+    def skipped(self) -> dict:
+        return check_run("late", "skipped")
+
+    def waiting_too(self) -> dict:
+        return {**check_run("too", None, status="queued"),
+                "started_at": WAITED}
+
+    def test_a_missing_required_job_of_an_unfinished_run(self) -> None:
+        # #272: GitHub creates a job behind ``needs`` late.
+        f, option = self.f, "--accept-local-ci"
+        self.local_ci()
+        f.review("approved", options=(
+            "--required-check", "late", "--local-ci", "accepted, it covers"))
+
+        def runs(status: str) -> None:
+            model = f.read_model()
+            model["checks"][self.head] = {
+                "check_runs": [check_run("test")],
+                "workflow_runs": [workflow_run(77, status)]}
+            f.save_model(model)
+
+        runs("in_progress")
+        late = ("required_check", "late", None)
+        self.assertEqual(self.flags(), [("ci_run", None, None, option),
+                                        (*late, option)])
+        self.merge()
+        runs("completed")
+        self.assertEqual(self.flags(), [(*late, None)])
+        self.merge(option)
+        runs("in_progress")
+        self.assertTrue(self.merge(option, expected=0)["merged"])
 
     def seed(self, *rows: dict, sha: str | None = None) -> None:
         model = self.f.read_model()
@@ -1499,6 +1627,12 @@ class ForgejoLocalCITests(LocalCIContract, unittest.TestCase):
 
     def failed(self) -> dict:
         return forgejo_status("Tests / lint (pull_request)", "failure")
+
+    def skipped(self) -> dict:
+        return forgejo_status("late", "skipped")
+
+    def waiting_too(self) -> dict:
+        return {**self.waiting(WAITED), "context": "too"}
 
     def seed(self, *rows: dict, sha: str | None = None) -> None:
         model = self.f.read_model()

@@ -147,6 +147,23 @@ class ConfigurationTests(unittest.TestCase):
                 ):
                     Configuration.from_dict({**base, "review_start": value})
 
+    def test_optional_pr_checks_round_trip_and_validation(self) -> None:
+        base = config().to_dict()
+        self.assertNotIn("pr_checks", base)
+        self.assertIsNone(Configuration.from_dict(base).pr_checks)
+        for value in ("expected", "none"):
+            with self.subTest(value=value):
+                data = {**base, "pr_checks": value}
+                loaded = Configuration.from_dict(data)
+                self.assertEqual(loaded.pr_checks, value)
+                self.assertEqual(loaded.to_dict(), data)
+        for value in (None, "", "None", "passed", True, False, 0, [], {}):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(
+                    ConfigurationError, "^pr_checks must be expected or none$",
+                ):
+                    Configuration.from_dict({**base, "pr_checks": value})
+
     def test_optional_local_ci_round_trip_and_validation(self) -> None:
         # Absent stays absent, in the object as well (#236).
         base = config().to_dict()
