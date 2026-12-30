@@ -7,6 +7,7 @@ The implementation baseline is `docs/magi-squad-spec.md`. Files under the ignore
 Judgment that the checks cannot make:
 
 - Follow the specification's focused increments, one per pull request. Link the governing issue or specification section, list the exact verification commands and their results, and name any deliberate deviation from the specification.
+- A pull request that changes what a section of the specification says adds `docs/decisions/<issue>.md` for its governing issue, or extends that file when it exists. Section 1 of the specification gives the form. A pull request that changes only spelling, wording, a link or the package version adds none. New tests of the skills and documents go in `tests/unit/test_skills_<topic>.py`. A test that already pins a sentence is edited where it is.
 - Prefer combining small modules over creating shallow wrappers. Prefer `pathlib`, typed models and the standard library.
 - Give every protocol derivation, validator, configuration write, recovery path and Git identity check deterministic coverage (specification Section 16). Integration tests use temporary repositories and fake Herdr processes; tests never call real models. An evaluation run of `scripts/evaluate-reviewer` calls a real model: it is never part of the automated suite, and an agent starts one only on the Developer's instruction.
 - Never report a command as passing until it has run successfully.
