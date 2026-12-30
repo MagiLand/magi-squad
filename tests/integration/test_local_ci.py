@@ -1495,6 +1495,24 @@ class LocalCIContract:
             "evidence": "Ran.\n\nThe line Local CI: accepted, x is missing."})
         with self.subTest("a mention"):
             refused((*waiting, None))
+        # Reviews that no option wrote, as earlier versions have them: a line
+        # counts only when it stands first.
+        for text, flag in (
+            ("Local CI: accepted, x\n\nRan.", option),
+            ("Ran.\n\nLocal CI: accepted, x", None),
+            ("Required before merge: none\n\nLocal CI: accepted, x", None),
+            ("Local CI: not accepted, x\n\nLocal CI: accepted, x", None),
+        ):
+            with self.subTest(text=text):
+                model = f.read_model()
+                review = model["prs"]["1"]["reviews"][-1]
+                review["body"] = (
+                    review["body"].partition("## Evidence\n")[0]
+                    + f"## Evidence\n\n{text}")
+                f.save_model(model)
+                self.assertEqual(self.flags(), [(*waiting, flag)])
+                if flag is None:
+                    refused((*waiting, None))
         path = f.repo / ".agent-squad/config.json"
         data = json.loads(path.read_text())
         data["max_review_passes"] = 9
@@ -1540,7 +1558,17 @@ class LocalCIContract:
         self.plan("exit 1")
         self.assertEqual(self.local_ci()["result"], "failed")
         with self.subTest("a later local run that failed"):
-            self.merge(option)
+            # The permission covers the first check, so only the failed run
+            # holds back the second one.
+            too = self.waiting_too()
+            expected = [
+                (*waiting, "--accept-ci-exception"),
+                ("ci_check", too.get("name") or too["context"], "pending",
+                 None)]
+            self.assertEqual(self.flags(), expected)
+            before = len(self.writes())
+            self.merge(option, "--accept-ci-exception")
+            self.assertEqual(len(self.writes()), before)
         self.plan("exit 0")
         self.assertEqual(self.local_ci()["result"], "passed")
         self.assertIn(f"{option} was not given", self.merge()["error"])

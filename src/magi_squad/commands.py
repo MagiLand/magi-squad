@@ -2188,7 +2188,13 @@ def post_decision(
         if problem:
             raise MagiSquadError(problem)
         if ci_exception is not None:
-            entries = ci_entries(decode_json(ci_exception))
+            try:
+                value = decode_json(ci_exception)
+            except RecursionError:
+                raise MagiSquadError(
+                    "the --ci-exception file is nested too deeply"
+                ) from None
+            entries = ci_entries(value)
             body = render_ci_exception(head, entries) + "\n\n" + body
         body = render_record(kind, recommendation) + "\n\n" + body
     snapshot = forge.snapshot(number, with_checks=kind == "ci-exception")

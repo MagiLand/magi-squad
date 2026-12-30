@@ -19,6 +19,18 @@ CONCLUSIONS = {
 }
 
 
+# A field that the kind does not have, beside the ones that it has.
+FOREIGN_FIELDS = (
+    ("ci_check", {"name": "unit", "result": "failed"}, "id", 4242),
+    ("ci_run", {"id": 4242}, "name", "unit"),
+    ("ci_run", {"id": 4242}, "result", "failed"),
+    ("ci_unavailable", {}, "name", "unit"),
+    ("ci_none", {}, "result", None),
+    ("ci_none", {}, "id", 4242),
+    ("required_check", {"name": "unit", "result": None}, "id", 4242),
+)
+
+
 class MergeChecksContract:
     """One open PR; ``pr_checks`` is absent, so checks are expected."""
 
@@ -171,6 +183,13 @@ class MergeChecksContract:
         self.f.settings(checks_denied=[])
         self.seed(("lint", "passed"), ("unit", "passed"))
         self.assertTrue(self.merge()["merged"])
+
+    def test_a_name_with_line_separators_stays_on_one_line(self) -> None:
+        name = ODD_NAME + "\u2029y"
+        self.approve("--required-check", name)
+        self.seed(("lint", "passed"))
+        self.same_answer(self.required(name, None))
+        self.assertIn('unit "é"\\u2028x\\u2029y', self.entries()[0]["message"])
 
     def test_only_the_latest_review_requires_a_check(self) -> None:
         self.approve("--required-check", "unit")
@@ -340,6 +359,7 @@ class MergeChecksContract:
                 "--body", f.write("decision.md", QUOTE))
         file = f.write("exception.json", json.dumps([entry]))
         both = ("--head", self.head, "--ci-exception", file)
+        deep = f.write("deep.json", "[" * 25000 + "]" * 25000)
         before = self.writes()
         for name, options in (
             ("another kind", ("--kind", "answer", *both)),
@@ -347,15 +367,25 @@ class MergeChecksContract:
             ("no file", ("--kind", "ci-exception", *both[:2])),
             ("no head", ("--kind", "ci-exception", *both[2:])),
             ("a budget", ("--kind", "ci-exception", *both, "--budget", "9")),
+            ("an empty path", ("--kind", "ci-exception", *both[:3], "")),
+            ("an empty path with another kind",
+             ("--kind", "answer", "--ci-exception", "")),
+            ("an empty head with another kind",
+             ("--kind", "answer", "--head", "")),
+            ("a deep file", ("--kind", "ci-exception", *both[:3], deep)),
         ):
             with self.subTest(name):
-                f.cli(*base, *options, expected=1)
+                error = f.cli(*base, *options, expected=1)["error"]
+                self.assertEqual(len(error.strip().splitlines()), 1)
         for name, entries, code in (
             ("empty", [], 1), ("no list", entry, 1), ("no entry", ["x"], 1),
             ("a hold", [{"kind": "merge_hold", "flag": None}], 1),
             ("a list as kind", [{"kind": ["ci_check"]}], 1),
             ("no result", [{"kind": "ci_check", "name": "unit"}], 1),
             ("a passed check", [self.check("lint", "passed")], 1),
+            *((f"{kind} with {field}",
+               [{"kind": kind, **more, field: value}], 1)
+              for kind, more, field, value in FOREIGN_FIELDS),
             ("another result", [self.check("unit", "pending")], 4),
             ("another check", [self.check("lint", "failed")], 4),
             ("one too many", [entry, entry], 4),
@@ -369,7 +399,11 @@ class MergeChecksContract:
 
     def test_a_record_line_without_its_entries_is_unknown(self) -> None:
         for text in ("", "CI exception: []", "CI exception: {",
-                     'CI exception: {"head": "x", "blockers": []}'):
+                     'CI exception: {"head": "x", "blockers": []}',
+                     *("CI exception: " + json.dumps({
+                         "head": self.head,
+                         "blockers": [{"kind": kind, **more, field: value}]})
+                       for kind, more, field, value in FOREIGN_FIELDS)):
             with self.subTest(text=text):
                 model = self.f.read_model()
                 rows = model["prs"]["1"].setdefault("conversation", [])
@@ -423,6 +457,12 @@ class MergeChecksContract:
             ("empty name", "Ran.", ("--required-check", " ")),
             ("no answer", "Ran.", ("--local-ci", "yes")),
             ("two lines", "Ran.", ("--local-ci", "accepted, a\nb")),
+            ("a line before", "Ran.", ("--local-ci", "\naccepted, x")),
+            ("a space before", "Ran.", ("--local-ci", " accepted, x")),
+            ("a line after", "Ran.", ("--local-ci", "accepted, x\n")),
+            ("no reason", "Ran.", ("--local-ci", "accepted,  ")),
+            ("another space", "-\u00a0Local CI: accepted, x", ()),
+            ("a mixture", "\u2003* \u00a0_`Required before merge: []", ()),
         ):
             with self.subTest(name):
                 before = len(self.f.read_model()["calls"])
@@ -436,15 +476,16 @@ class MergeChecksContract:
     def test_free_text_of_an_earlier_version_requires_nothing(self) -> None:
         self.approve(sections={"evidence": "PLACEHOLDER"})
         self.seed(("unit", "passed"))
-        for text, accepted in (
-            ("Required before merge: `unit`, by criterion 2", False),
-            ("Required before merge: none\n\nLocal CI: accepted, x", False),
-            ('Ran.\n\nRequired before merge: ["other"]', False),
-            ('Required before merge: ["unit"]', False),
+        # What a local pass does with such a review: test_local_ci.py.
+        for text in (
+            "Required before merge: `unit`, by criterion 2",
+            "Required before merge: none",
+            'Ran.\n\nRequired before merge: ["other"]',
+            'Required before merge: ["unit"]',
         ):
             with self.subTest(text=text):
                 self.rewrite(text)
-                self.assertEqual(self.entries(), [], accepted)
+                self.assertEqual(self.entries(), [])
 
     def rewrite(self, evidence: str) -> None:
         """Replace the latest review's Evidence, as an earlier version or a

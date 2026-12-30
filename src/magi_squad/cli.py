@@ -518,7 +518,7 @@ def execute(
             args.recommendation,
             args.head,
             commands.read_file(args.ci_exception)
-            if args.ci_exception else None,
+            if args.ci_exception is not None else None,
         )
     if key == ("budget", "extend"):
         return commands.extend_budget(

@@ -361,10 +361,10 @@ def requirement_lines(
             + json.dumps(list(dict.fromkeys(required_checks)))
         )
     if local_ci is not None:
-        text = local_ci.strip()
-        if not text.startswith(LOCAL_CI_ANSWERS) or len(
-            text.splitlines()
-        ) != 1:
+        text = local_ci.rstrip()
+        if local_ci.splitlines() != [local_ci] or not text.startswith(
+            LOCAL_CI_ANSWERS
+        ):
             raise MagiSquadError(
                 "--local-ci needs one line that begins with 'accepted, ' or"
                 " 'not accepted, ' and gives the reason"
@@ -377,7 +377,7 @@ def refuse_requirement_lines(evidence: str) -> None:
     """Refuse an Evidence text that has a line which only the options of
     ``review post`` write, also as a list item or in emphasis."""
     for line in evidence.splitlines():
-        text = line.lstrip().lstrip("*-+_` \t")
+        text = re.sub(r"^[\s*+_`-]+", "", line)
         for start, option in (
             (REQUIRED_CHECKS, "--required-check"), (LOCAL_CI, "--local-ci"),
         ):
@@ -622,6 +622,12 @@ def ci_entry(value: object) -> dict:
         raise MagiSquadError(
             "a CI entry is an entry of merge_blockers with the kind "
             + ", ".join(CI_ENTRY_FIELDS) + " and that kind's fields"
+        )
+    # A field that the entry would lose could be a limit that somebody set.
+    extra = {"name", "result", "id"} & set(value) - set(fields)
+    if extra:
+        raise MagiSquadError(
+            f"a CI entry of kind {kind} has no {' or '.join(sorted(extra))}"
         )
     results = (
         ("failed", "pending") if kind == "ci_check" else ("skipped", None)
@@ -1759,8 +1765,11 @@ def review_blockers(state: dict) -> list[dict]:
 def ci_blockers(state: dict, ci: dict, pr_checks: str | None) -> list[dict]:
     """The entries that come from the checks in ``ci``, the record of §7.9."""
     def shown(text: str) -> str:
-        # Forge text: anyone may post a status under any name.
-        return visible(text).replace("\n", "\\x0a")
+        # Forge text: anyone may post a status under any name. It stays on
+        # one line, also for str.splitlines().
+        text = visible(text).replace("\n", "\\x0a")
+        return text.replace("\u2028", "\\u2028").replace(
+            "\u2029", "\\u2029")
 
     head, summary, checks = ci["head"], ci["summary"], ci["checks"]
     latest = state["reviews"][-1] if state["reviews"] else None
