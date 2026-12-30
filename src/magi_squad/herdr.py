@@ -452,6 +452,11 @@ class HerdrClient:
                     w.root for w in list_worktrees(self._repository.primary)
                 ), self._removed_worktrees,
             )
+            if agent is not None and agent.name != name:
+                raise HerdrError(
+                    f"Herdr returned Implementer name {agent.name!r},"
+                    f" expected {name!r}"
+                )
         reason = (
             "it has exited" if agent is None
             else not_running(agent, self._repository))

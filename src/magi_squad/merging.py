@@ -180,6 +180,15 @@ def read_implementation(repository: Repository, record: Path) -> dict:
     return owner
 
 
+def checkout_identity(record: Path) -> tuple[int, int, int]:
+    """What tells the linked worktree of a record from one that takes its
+    place at the same path. Git writes ``commondir`` once, when it adds the
+    worktree; it rewrites ``gitdir`` later, and the directory's own times
+    change with each file in it (REV-2 of PR #277)."""
+    written = (record.parent / "commondir").stat()
+    return written.st_dev, written.st_ino, written.st_mtime_ns
+
+
 @contextmanager
 def ownership_lock(record: Path) -> Iterator[None]:
     """Let one command at a time read and then replace an ownership record.

@@ -222,6 +222,30 @@ class OwnerStateTests(InboxFixture, unittest.TestCase):
                         UNREACHABLE if unreadable["session"]
                         else "no session listing", unreadable["reason"])
 
+    def test_a_reviewer_that_changes_after_the_listing(self) -> None:
+        """REV-3 of PR #277: whether the Reviewer is there and whether it is
+        blocked come from one read."""
+        f = self.f
+        self.ready(ALFA)
+        self.start(1, "--to", ALFA)
+        self.publish()
+        name = f.cli("reviewer", "launch", "--pr", "1")["name"]
+        for listed, read, waits_for in (
+            ("working", "blocked", "developer"),
+            ("blocked", "working", "reviewer"),
+        ):
+            with self.subTest(listed=listed, read=read):
+                model = f.herdr_model()
+                model["agents"][0]["agent_status"] = listed
+                f.save_herdr(model)
+                f.herdr_settings(read_states={name: read})
+                calls = len(self.herdr_calls())
+                self.assertEqual(
+                    self.waiting(), ("reviewer_live", waits_for, False))
+                self.assertEqual(
+                    [c for c in self.herdr_calls()[calls:]
+                     if c[:2] == ["agent", "get"]], [["agent", "get", name]])
+
     def test_a_pull_request_that_cannot_be_read(self) -> None:
         self.start(1, "--to", ALFA)
         self.publish()

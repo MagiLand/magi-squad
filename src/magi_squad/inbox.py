@@ -40,12 +40,25 @@ WAITS_FOR = {
 STATES = ("blocked", "working", "unknown", "starting", "idle", "done")
 
 
+class ReviewerReads(HerdrClient):
+    """Keeps each Reviewer as ``status`` read it, so that whether it is
+    there and whether it is blocked come from one read (REV-3 of PR #277)."""
+
+    def __init__(self, repository: Repository) -> None:
+        super().__init__(repository.primary, repository=repository)
+        self.reviewers: dict[str, dict[str, object] | None] = {}
+
+    def get_agent(self, name: str) -> dict[str, object] | None:
+        self.reviewers[name] = super().get_agent(name)
+        return self.reviewers[name]
+
+
 class Sessions:
     """The agents of the running Herdr sessions, from one listing of each."""
 
     def __init__(self, repository: Repository) -> None:
         self.repository = repository
-        self.client = HerdrClient(repository.primary, repository=repository)
+        self.client = ReviewerReads(repository)
         self.found: tuple[SessionAgents, ...] = ()
         try:
             self.found = self.client.survey()
@@ -101,11 +114,9 @@ class Sessions:
         return not agents and not self.unread
 
     def reviewer_blocked(self, pr: int, head: str) -> bool:
-        """Whether the Reviewer that ``status`` has found is blocked. It is
-        there, also when it began after the listing."""
-        agent = self.implementers and self.implementers.named(
-            reviewer_name(pr, head))
-        return agent is not None and agent.state == "blocked"
+        """Whether the Reviewer that ``status`` has found is blocked."""
+        agent = self.client.reviewers.get(reviewer_name(pr, head))
+        return agent is not None and agent.get("agent_status") == "blocked"
 
 
 def inbox(repository: Repository, forge: Forge, only: str | None) -> dict:

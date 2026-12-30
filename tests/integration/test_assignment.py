@@ -2,7 +2,9 @@
 
 from collections.abc import Callable, Iterator
 import contextlib
+from dataclasses import replace
 import json
+import shlex
 import sys
 import unittest
 from unittest.mock import patch
@@ -11,6 +13,7 @@ from magi_squad.conventions import TAG
 from magi_squad.forge import ForgeError
 from magi_squad.forgejo import Forgejo
 from magi_squad.github import GitHub
+from magi_squad.herdr import HerdrClient
 
 from tests.forge_support import ForgeFixture, ForgejoFixture, is_write
 from tests.integration.test_implementers import (
@@ -60,8 +63,8 @@ class AssignmentFixture(Fixture):
     def say(self, issue: int, body: str, login: str = "developer") -> int:
         """Put a comment on the issue that no command posted."""
         model = self.f.read_model()
-        ident = model["next_id"]
         model["next_id"] += 1
+        ident = model["next_id"]
         model["issues"][str(issue)]["conversation"].append({
             "id": ident, "body": body, "user": {"login": login},
             "created_at": "2026-01-02T00:00:00Z",
@@ -160,16 +163,19 @@ class AssignmentContract(AssignmentFixture):
         names = (ALFA, BRAVO, CHARLIE, DELTA)
         self.ready(*names)
         call = self.comment_call(1)
-        for issue, name, faulty, mended, says, posted in (
+        for issue, name, faulty, mended, says, posted, prompts in (
             (1, ALFA, {"forge": {call: self.forge_fault}},
-             {"forge": {}}, "issues/1/comments", False),
+             {"forge": {}}, "posting the START comment failed: ", False, ()),
             (2, BRAVO, {"read_states": {BRAVO: "working"}},
-             {"read_states": {}}, "is not ready for input: its agent in the"
-             " Herdr session fixture is working", True),
+             {"read_states": {}}, "the second look at the Implementer"
+             f" failed: Implementer {BRAVO!r} is not ready for input: its"
+             " agent in the Herdr session fixture is working", True, ()),
             (3, CHARLIE, {"refused_lines": [CLEAR]}, {"refused_lines": []},
-             "fixture prompt failed", True),
+             "sending /clear failed: herdr agent prompt failed", True,
+             (CLEAR,)),
             (4, DELTA, {"refused_lines": [line(4)]}, {"refused_lines": []},
-             "fixture prompt failed", True),
+             "sending the start line failed: herdr agent prompt failed",
+             True, (CLEAR, line(4))),
         ):
             with self.subTest(issue=issue):
                 self.inject(faulty)
@@ -187,7 +193,10 @@ class AssignmentContract(AssignmentFixture):
                 self.assertEqual(
                     [c["id"] for c in self.comments(issue)],
                     [self.read(issue)["start_comment"]] if posted else [])
-                self.assertNotIn([name, line(issue)], self.prompts(calls)[:-1])
+                # Each one that was tried, also the one that failed: none
+                # before the second look (REV-4 of PR #277).
+                self.assertEqual(
+                    self.prompts(calls), [[name, text] for text in prompts])
                 self.inject(mended)
                 calls = len(self.herdr_calls())
                 result = self.assign(issue, name)
@@ -210,29 +219,155 @@ class AssignmentContract(AssignmentFixture):
             self.f.settings(call_failures=faults.pop("forge"))
         self.f.herdr_settings(**faults)
 
-    def test_a_comment_whose_answer_was_lost_is_not_posted_again(
-        self,
-    ) -> None:
+    def lose_the_answer(self, issue: int, *options: str,
+                        branch: str | None = None) -> dict:
+        """Run an assignment whose comment lands without an answer."""
         def lose() -> None:
             raise ForgeError("the answer was lost")
 
         with self.after_the_comment(lose):
             error = self.here(
-                "issue", "start", "--as", "implementer", "--issue", "1",
-                "--branch", "issue-1", *self.options(), expected=3)["error"]
-        self.assertIn("the answer was lost", error)
-        comment, = self.comments(1)
-        self.assertIsNone(self.read(1)["start_comment"])
-        self.assertIsNone(self.view()["start"])
-        # Another START, and the same words by another account, do not fit.
-        self.say(1, comment["body"].replace("approved", "developer"))
-        self.say(1, comment["body"], "reviewer")
-        result = self.assign()
+                "issue", "start", "--as", "implementer", "--issue",
+                str(issue), "--branch", branch or f"issue-{issue}", *options,
+                expected=3)["error"]
+        self.assertIn(
+            "posting the START comment failed: the answer was lost", error)
+        self.assertIsNone(self.read(issue)["start_comment"])
+        self.assertIsNone(self.view(issue)["start"])
+        return self.comments(issue)[-1]
+
+    def test_a_comment_whose_answer_was_lost(self) -> None:
+        """The newest START for this Implementer decides (REV-1 of PR
+        #277): a second run cannot replace a kept merge."""
+        comment = self.lose_the_answer(1, *self.options(merge="developer"))
+        # One for another Implementer, one by another account, and a line
+        # of another form do not matter, although they are newer.
+        for body, login in (
+            (comment["body"].replace(ALFA, BRAVO), "developer"),
+            (comment["body"].replace("developer", "approved"), "reviewer"),
+            (comment["body"].replace("merge=developer", "merge=yes"),
+             "developer"),
+        ):
+            self.say(1, body, login)
+        for values in (
+            {"merge": "approved"}, {"merge": "approved", "words": "Go."},
+            {"merge": "developer", "words": WORDS + " Go."},
+        ):
+            with self.subTest(values=values):
+                calls = len(self.herdr_calls())
+                self.unchanged(
+                    lambda: self.assign(expected=1, **values),
+                    f"its START comment {comment['id']} does not hold the"
+                    " same words and the same --merge; nothing was changed",
+                    f"the Developer tells {ALFA!r} in its own pane to go on")
+                self.assertEqual(self.prompts(calls), [])
+        result = self.assign(merge="developer")
         self.assertEqual(result["assignment"], {
-            "merge": "approved", "comment": comment["id"], "posted": False,
+            "merge": "developer", "comment": comment["id"], "posted": False,
             "cleared": False})
         self.assertEqual(self.read(1)["start_comment"], comment["id"])
-        self.assertEqual(len(self.comments(1)), 3)
+        self.assertEqual(self.view()["start"]["merge"], "developer")
+        self.assertEqual(len(self.comments(1)), 4)
+
+    def test_a_comment_that_did_not_land(self) -> None:
+        fault = {"forge": {self.comment_call(1): self.forge_fault}}
+        # Nothing has been said yet, so the second run says its own words.
+        self.inject(fault)
+        self.assign(expected=3)
+        self.inject({"forge": {}})
+        result = self.assign(merge="developer", words="Wait.")
+        first = result["assignment"]["comment"]
+        self.assertIs(result["assignment"]["posted"], True)
+        self.assertEqual(self.view()["start"]["text"], "Wait.")
+        # The issue is given up and assigned again with other words, and
+        # that START does not land either.
+        self.f.git("worktree", "remove", str(self.root / "issue-1"))
+        self.inject(fault)
+        self.assign(branch="again", expected=3)
+        self.inject({"forge": {}})
+        self.unchanged(
+            lambda: self.assign(branch="again", expected=1),
+            f"its START comment {first} does not hold the same words",
+            "when that comment belongs to an earlier start of the issue")
+        # One with the words of the earlier start takes its comment.
+        result = self.assign(
+            branch="again", merge="developer", words="Wait.")
+        self.assertEqual(result["assignment"], {
+            "merge": "developer", "comment": first, "posted": False,
+            "cleared": False})
+
+    def test_an_older_start_does_not_help_a_changed_run(self) -> None:
+        self.assign()
+        self.f.git("worktree", "remove", str(self.root / "issue-1"))
+        kept = self.lose_the_answer(
+            1, *self.options(merge="developer"), branch="again")
+        # The first START of the issue allowed the merge with these words.
+        self.unchanged(
+            lambda: self.assign(branch="again", expected=1),
+            f"its START comment {kept['id']} does not hold")
+        result = self.assign(branch="again", merge="developer")
+        self.assertEqual(result["assignment"]["comment"], kept["id"])
+
+    def start_again(self, issue: int, name: str, branch: str | None) -> None:
+        """Give the issue up and assign it once more, with a kept merge and
+        a START that does not land."""
+        self.f.git("worktree", "remove", str(self.root / f"issue-{issue}"))
+        if branch is None:
+            self.f.git("branch", "-D", f"issue-{issue}")
+        self.inject(
+            {"forge": {self.comment_call(issue): self.forge_fault}})
+        self.assign(
+            issue, name, branch=branch, merge="developer", expected=3)
+        self.inject({"forge": {}})
+
+    def test_the_issue_starts_again_while_the_comments_are_read(self) -> None:
+        """A second run does not bind the START that it read to the
+        worktree that has taken its place since."""
+        comment = self.lose_the_answer(1, *self.options())
+        real, calls = self.adapter.issue, len(self.herdr_calls())
+
+        def issue(forge: object, number: int) -> dict:
+            found = real(forge, number)
+            self.start_again(1, ALFA, None)
+            return found
+
+        with patch.object(self.adapter, "issue", issue):
+            error = self.here(
+                "issue", "start", "--as", "implementer", "--issue", "1",
+                "--branch", "issue-1", *self.options(), expected=3)["error"]
+        self.assertIn(
+            "issue #1 was given up and started again meanwhile; the posted"
+            f" START comment {comment['id']} does not count", error)
+        self.assertEqual(self.prompts(calls), [])
+        self.assertIsNone(self.read(1)["start_comment"])
+        self.assertIsNone(self.view()["start"])
+
+    def test_the_issue_starts_again_while_the_comment_is_posted(self) -> None:
+        """REV-2 of PR #277: the permission of the earlier start does not
+        go to the worktree that takes its place."""
+        for issue, name, branch in ((1, ALFA, "again"), (2, BRAVO, None)):
+            with self.subTest(branch=branch):
+                calls = len(self.herdr_calls())
+                with self.after_the_comment(
+                    lambda: self.start_again(issue, name, branch)
+                ):
+                    error = self.here(
+                        "issue", "start", "--as", "implementer", "--issue",
+                        str(issue), "--branch", f"issue-{issue}",
+                        *self.options(name), expected=3)["error"]
+                comment, = self.comments(issue)
+                self.assertEqual(error, (
+                    f"error: issue #{issue} was given up and started again"
+                    f" meanwhile; the posted START comment {comment['id']}"
+                    " does not count, and the new start was left as it is:"
+                    " only issue reassign changes its owner"))
+                self.assertEqual(self.prompts(calls), [])
+                owner = self.read(issue)
+                self.assertEqual(
+                    (owner["implementer"], owner["branch"],
+                     owner["start_comment"]),
+                    (name, branch or f"issue-{issue}", None))
+                self.assertIsNone(self.view(issue)["start"])
 
     def test_the_owner_changes_while_the_comment_is_posted(self) -> None:
         for issue, names in ((1, (BRAVO,)), (2, (BRAVO, ALFA))):
@@ -357,15 +492,32 @@ class RefusalTests(AssignmentFixture, unittest.TestCase):
         model = f.read_model()
         model["issues"]["2"]["state"] = "closed"
         model["issues"]["3"]["blocked_by"] = ["1"]
+        for number, values in (
+            (5, {"pull_request": {"url": "https://example.invalid/pulls/5"}}),
+            (6, {}), (7, {}),
+        ):
+            model["issues"][str(number)] = {
+                **model["issues"]["1"], "id": number, "number": number,
+                **values}
+        model["issues"]["6"]["number"] = 44
         f.save_model(model)
         f.git("branch", "local")
+        f.git("push", "-q", "origin", "main:refs/heads/remote")
         self.start(4, "--to", BRAVO)
+        (self.root / "issue-7").mkdir()
         self.running(ALFA, BRAVO)
         for issue, name, branch, expected, says in (
             (1, "three", None, 1, "is no Implementer name"),
             (2, ALFA, None, 1, "issue #2 is not open"),
             (3, ALFA, None, 4, "blocked by open issues"),
+            (5, ALFA, None, 1, "#5 is a pull request"),
+            (99, ALFA, None, 1, "404"),
+            (6, ALFA, None, 1, "the forge answered with issue #44"),
+            (7, ALFA, None, 1, "not a registered worktree"),
+            (1, ALFA, "a..b", 1, "not a valid branch name"),
+            (1, ALFA, "main", 1, "the base branch"),
             (1, ALFA, "local", 1, "the branch local exists already"),
+            (1, ALFA, "remote", 1, "exists already on origin"),
             (1, BRAVO, None, 4, "owns unfinished issues: #4"),
             (1, ALFA, None, 4, "is not ready for input"),
         ):
@@ -399,6 +551,71 @@ class RefusalTests(AssignmentFixture, unittest.TestCase):
                 self.unchanged(
                     lambda: self.assign(words=words, expected=1), says)
         self.assertEqual(len(self.f.read_model()["calls"]), calls)
+
+    def test_an_answer_that_is_not_the_start(self) -> None:
+        """REV-5 of PR #277."""
+        real = GitHub.comment
+        for issue, name, change in (
+            (1, ALFA, lambda c: {"body": c.body.replace(
+                "approved", "developer")}),
+            (2, BRAVO, lambda c: {"body": ""}),
+            (3, CHARLIE, lambda c: {"author": "reviewer"}),
+        ):
+            with self.subTest(issue=issue):
+                self.ready(ALFA, BRAVO, CHARLIE)
+                calls = len(self.herdr_calls())
+
+                def comment(forge: object, number: int, body: str) -> object:
+                    posted = real(forge, number, body)
+                    return replace(posted, **change(posted))
+
+                with patch.object(GitHub, "comment", comment):
+                    error = self.here(
+                        "issue", "start", "--as", "implementer", "--issue",
+                        str(issue), "--branch", f"issue-{issue}",
+                        *self.options(name), expected=3)["error"]
+                posted, = self.comments(issue)
+                self.assertIn(
+                    "posting the START comment failed: the forge answered"
+                    f" with a comment {posted['id']} that is not the START"
+                    " that was sent", error)
+                self.assertIsNone(self.read(issue)["start_comment"])
+                self.assertEqual(self.prompts(calls), [])
+
+    def test_the_second_look_finds_another_agent(self) -> None:
+        """REV-6 of PR #277."""
+        real = HerdrClient._get_agent
+        for issue, name, other in ((1, ALFA, CHARLIE), (2, BRAVO, None)):
+            with self.subTest(other=other):
+                calls = len(self.herdr_calls())
+
+                def get(client: HerdrClient, *args: str,
+                        **values: str) -> dict:
+                    return {**real(client, *args, **values), "name": other}
+
+                with patch.object(HerdrClient, "_get_agent", get):
+                    error = self.here(
+                        "issue", "start", "--as", "implementer", "--issue",
+                        str(issue), "--branch", f"issue-{issue}",
+                        *self.options(name), expected=3)["error"]
+                self.assertIn(
+                    "the second look at the Implementer failed: Herdr"
+                    f" returned Implementer name {other!r}, expected"
+                    f" {name!r}", error)
+                self.assertEqual(self.prompts(calls), [])
+
+    def test_the_command_of_the_error_can_be_run(self) -> None:
+        """Also when the file's name begins with a dash (REV-8 of PR #277)."""
+        (self.f.repo / "-quote it.md").write_text(WORDS)
+        self.f.herdr_settings(refused_lines=[line(1)])
+        error = self.start(
+            1, "--to", ALFA, "--merge", "approved", "--body=-quote it.md",
+            expected=3)["error"]
+        self.f.herdr_settings(refused_lines=[])
+        command = shlex.split(error.partition(" finishes it: ")[2])
+        self.assertEqual(command[0], "magi-squad")
+        result = self.f.cli(*command[1:], cwd=self.f.repo)
+        self.assertIs(result["assignment"]["posted"], False)
 
     def test_another_command_does_not_finish_the_start(self) -> None:
         self.ready(ALFA, BRAVO, CHARLIE)

@@ -393,7 +393,9 @@ def execute(
                     "magi-squad", "issue", "start", "--as", "implementer",
                     "--issue", str(args.issue), "--branch", args.branch,
                     "--to", args.to, "--merge", args.merge,
-                    "--body", args.body,
+                    # Apart, a name with a leading dash reads as an option.
+                    *((f"--body={args.body}",) if args.body.startswith("-")
+                      else ("--body", args.body)),
                     *(("--accept-unfinished",) if args.accept_unfinished
                       else ()),
                 ]),
