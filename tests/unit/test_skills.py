@@ -11,7 +11,9 @@ import sys
 import unittest
 from unittest.mock import patch
 
-from tests._support import PROJECT_ROOT, SRC_ROOT, add_src_to_path
+from tests._support import (
+    PROJECT_ROOT, SRC_ROOT, add_src_to_path, flat, section,
+)
 
 add_src_to_path()
 
@@ -378,134 +380,11 @@ class IssueCreateSkillTests(unittest.TestCase):
             "issue create", packaged_skill("squad-reviewer").decode())
 
 
-def flat(text: str) -> str:
-    return " ".join(text.split())
-
-
-def section(text: str, start: str, end: str) -> str:
-    return text.split(start, 1)[1].split(end, 1)[0]
-
-
-# #236: the rows of the specification's section 2.1 that end with its link.
-LOCAL_CI_ROWS = (
-    "§4.2", "§4.4", "§5.1", "§5.3", "§5.6", "§6.5", "§6.6", "§7.1", "§7.3",
-    "§7.9", "§7.10",
-    "§9", "§10.1", "§10.2", "§10.4", "§11.0", "§11.1", "§11.3", "§11.4",
-    "§12.2", "§12.3", "§14", "§15", "§16.1", "§16.2", "§18.2", "§19", "§20",
-)
-
-
-def local_ci_link(destination: str) -> str:
-    """What #236 added at the end of a row, before its closing bar."""
-    if destination not in LOCAL_CI_ROWS:
-        return ""
-    return ", [#236](https://github.com/MagiLand/magi-squad/issues/236)"
-
-
-# #234: the rows of the specification's section 2.1 that end with its link.
-REACH_ROWS = ("§7.2", "§7.7", "§7.8", "§12.2", "§16.1", "§20")
-
-
-def reach_link(destination: str) -> str:
-    """What #234 added at the end of a row, before its closing bar."""
-    if destination not in REACH_ROWS:
-        return ""
-    return ", [#234](https://github.com/MagiLand/magi-squad/issues/234)"
-
-
-# #245: the rows of the specification's section 2.1 that end with its link.
-RENAME_ROWS = ("§5.6", "§10.1", "§16.1", "§16.2", "§16.7", "§20")
-
-
-def rename_link(destination: str) -> str:
-    """What #245 added at the end of a row, before its closing bar."""
-    if destination not in RENAME_ROWS:
-        return ""
-    return ", [#245](https://github.com/MagiLand/magi-squad/issues/245)"
-
-
-# #128: the rows of the specification's section 2.1 that end with its link.
-OWNER_ROWS = (
-    "§3.3", "§3.5", "§4.1", "§4.2", "§5.2", "§6.5", "§7.9", "§7.10", "§8.2",
-    "§8.3", "§8.5", "§8.6", "§8.7", "§9", "§10.1", "§10.2", "§10.3",
-    "§10.4", "§11.0", "§12.2", "§14", "§16.1", "§16.2", "§20",
-)
-
-
-def owner_link(destination: str) -> str:
-    """What #128 added at the end of a row, before its closing bar."""
-    if destination not in OWNER_ROWS:
-        return ""
-    return ", [#128](https://github.com/MagiLand/magi-squad/issues/128)"
-
-
-# #241: the rows of the specification's section 2.1 that end with its link.
-EXTENSION_ROWS = (
-    "§3.4", "§4.2", "§7.1", "§7.6", "§7.7", "§7.8", "§7.9", "§7.10", "§8.3",
-    "§9", "§10.2", "§12.2", "§12.3", "§14", "§16.1", "§16.2", "§16.3",
-    "§18.1", "§18.3", "§20",
-)
-
-
-def extension_link(destination: str) -> str:
-    """What #241 added at the end of a row, before its closing bar."""
-    if destination not in EXTENSION_ROWS:
-        return ""
-    return ", [#241](https://github.com/MagiLand/magi-squad/issues/241)"
-
-
-# #257: the rows of the specification's section 2.1 that end with its link.
-LASTING_ROWS = (
-    "§3.8", "§4.1", "§4.2", "§7.2", "§7.6", "§7.10", "§12.2", "§16.1", "§20",
-)
-
-
-def lasting_link(destination: str) -> str:
-    """What #257 added at the end of a row, before its closing bar."""
-    if destination not in LASTING_ROWS:
-        return ""
-    return ", [#257](https://github.com/MagiLand/magi-squad/issues/257)"
-
-
-# #254: the rows of the specification's section 2.1 that end with its link.
-LAUNCH_ROWS = (
-    "§3.3", "§3.4", "§3.5", "§4.1", "§4.2", "§5.1", "§5.2", "§7.2", "§7.6",
-    "§7.9", "§8.2", "§8.3", "§8.5", "§8.7", "§8.10", "§9", "§10.1", "§10.2",
-    "§10.3", "§10.4", "§12.1", "§12.2", "§13.2", "§14", "§16.1", "§16.2",
-    "§20",
-)
-
-
-def launch_link(destination: str) -> str:
-    """What #254 added at the end of a row, before its closing bar."""
-    if destination not in LAUNCH_ROWS:
-        return ""
-    return ", [#254](https://github.com/MagiLand/magi-squad/issues/254)"
-
-
-# #263: the rows of the specification's section 2.1 that end with its link.
-IN_USE_ROWS = (
-    "§3.3", "§6.8", "§7.10", "§8.2", "§8.3", "§8.9", "§10.1", "§10.2", "§14",
-    "§15", "§16.2", "§20",
-)
-
-
-def in_use_link(destination: str) -> str:
-    """What #263 added at the end of a row, before its closing bar."""
-    if destination not in IN_USE_ROWS:
-        return ""
-    return ", [#263](https://github.com/MagiLand/magi-squad/issues/263)"
-
-
-# #264: the rows of the specification's section 2.1 that end with its link.
-SPELLING_ROWS = ("§6.8", "§7.3", "§7.4", "§10.2", "§16.1", "§16.2", "§20")
-
-
-def spelling_link(destination: str) -> str:
-    """What #264 added at the end of a row, before its closing bar."""
-    if destination not in SPELLING_ROWS:
-        return ""
-    return ", [#264](https://github.com/MagiLand/magi-squad/issues/264)"
+def history_entry(issue: int, title: str) -> str:
+    """The text after the title of an entry that section 20 of the
+    specification had until #248, read from the entry's own file."""
+    path = PROJECT_ROOT / f"docs/decisions/before-248/{issue}.md"
+    return section(flat(path.read_text()), f"**{title}**", "\0")
 
 
 # #205: paragraphs 2 to 6 of the severity block, word for word.
@@ -810,62 +689,8 @@ class CiResultSkillTests(unittest.TestCase):
         self.assertNotIn("pr rerun", self.reviewer)
 
     def test_documents_record_the_rerun(self) -> None:
-        spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
-        for destination in ("§4.2", "§7.10", "§10.1", "§10.2", "§11.0",
-                            "§11.1", "§11.3", "§11.4", "§12.2", "§14",
-                            "§16.1", "§16.2", "§19", "§20"):
-            with self.subTest(destination=destination):
-                rows = [line for line in spec_raw.splitlines()
-                        if line.startswith(f"| [{destination}](")]
-                self.assertEqual(len(rows), 1)
-                self.assertTrue(rows[0].split(" | ")[-1].endswith(
-                    "[#203](https://github.com/MagiLand/magi-squad/issues/"
-                    "203)" + (
-                        ", [#198](https://github.com/MagiLand/magi-squad/"
-                        "issues/198)" if destination in (
-                            "§10.1", "§10.2", "§16.1", "§16.2", "§20")
-                        else "") + (
-                        ", [#214](https://github.com/MagiLand/magi-squad/"
-                        "issues/214)" if destination in (
-                            "§12.2", "§16.1", "§16.2", "§20")
-                        else "") + (
-                        ", [#211](https://github.com/MagiLand/magi-squad/"
-                        "issues/211)" if destination in ("§16.1", "§20")
-                        else "") + (
-                        ", [#216](https://github.com/MagiLand/magi-squad/"
-                        "issues/216)" if destination in (
-                            "§4.2", "§7.10", "§10.1", "§12.2", "§14",
-                            "§16.1", "§16.2", "§20")
-                        else "") + (
-                        ", [#228](https://github.com/MagiLand/magi-squad/"
-                        "issues/228)" if destination in (
-                            "§16.1", "§16.2", "§20")
-                        else "") + (
-                        ", [#195](https://github.com/MagiLand/magi-squad/"
-                        "issues/195)" if destination in ("§19", "§20")
-                        else "") + (
-                        ", [#225](https://github.com/MagiLand/magi-squad/"
-                        "issues/225)" if destination in (
-                            "§10.2", "§12.2", "§16.1", "§16.2", "§20")
-                        else "") + (
-                        ", [#235](https://github.com/MagiLand/magi-squad/"
-                        "issues/235)" if destination in (
-                            "§7.10", "§10.2", "§12.2", "§16.1", "§16.2",
-                            "§20")
-                        else "") + local_ci_link(destination)
-                    + reach_link(destination)
-                    + rename_link(destination)
-                    + owner_link(destination)
-                    + extension_link(destination)
-                    + lasting_link(destination)
-                    + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
-        spec = flat(spec_raw)
-        history = section(spec, "## 20. Decision History", "# Appendix A")
-        entry = section(
-            history, "**Failed CI jobs rerun by the Implementer in "
-            "v0.10.0.**", "\0")
+        entry = history_entry(
+            203, "Failed CI jobs rerun by the Implementer in v0.10.0.")
         for part in ("(5) The Reviewer never reruns",
                      "(9) One command reruns every failed job at the commit",
                      "under item 3 of the review-before-merge rule"):
@@ -2182,8 +2007,8 @@ class ClosingPassSkillTests(unittest.TestCase):
 
 
 class SeverityRuleSkillTests(unittest.TestCase):
-    """#205: how a finding's severity is weighed, in both skills and in spec
-    §12.2, §12.3, and §20."""
+    """#205: how a finding's severity is weighed, in both skills, in spec
+    §12.2 and §12.3, and in the decision history."""
 
     def setUp(self) -> None:
         self.spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
@@ -2455,11 +2280,9 @@ class SeverityRuleSkillTests(unittest.TestCase):
                     self.assertNotIn(phrase, text)
 
     def test_the_decision_history_records_the_change(self) -> None:
-        history = section(self.spec, "## 20. Decision History",
-                          "# Appendix A")
-        entry = section(
-            history, "**Severity weighed by how a defect is reached in "
-            "v0.10.0.**", "# Appendix A")
+        entry = history_entry(
+            205, "Severity weighed by how a defect is reached in "
+            "v0.10.0.")
         self.assert_each((
             "On the eight pull requests #185, #188, #189, #190, #191, #192, "
             "#194, and #204 the Reviewer raised 71 findings, 68 of them "
@@ -2470,10 +2293,6 @@ class SeverityRuleSkillTests(unittest.TestCase):
             "automated suite calls no model and no PR is reviewed under its "
             "own changed skill rules (§13).",
         ), entry)
-        # It follows the paragraph of #197, which ends §20 before it.
-        self.assertIn(
-            "and the `deferred` counts of the reviews after it. **Severity "
-            "weighed by how a defect is reached in v0.10.0.**", history)
 
 
 class FollowUpTitleSkillTests(unittest.TestCase):
@@ -2682,32 +2501,10 @@ class FollowUpTitleSkillTests(unittest.TestCase):
             "later follow-up of a PR, which it states in a comment on that "
             "PR's open follow-up issue (§12.2 rule 6);", implementer)
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        def row(destination: str) -> str:
-            lines = [line for line in self.spec_raw.splitlines()
-                     if line.startswith(f"| [{destination}](")]
-            self.assertEqual(len(lines), 1)
-            return re.sub(r"\]\([^)]*\)", "]", lines[0].split(" | ")[-1])
-        for destination, tail in (
-                ("§4.2", "[#144], [#207], [#203], [#216], [#236], [#128],"
-                 " [#241], [#257], [#254] |"),
-                ("§7.5", "[#197], [#205], [#225] |"),
-                ("§12.2", "[#197], [#205], [#207], [#203], [#214], [#216],"
-                 " [#225], [#235], [#236], [#234], [#128], [#241],"
-                 " [#257], [#254] |"),
-                ("§12.3", "[#197], [#205], [#202], [#195], [#225],"
-                 " [#235], [#236], [#241] |"),
-                ("§20", "[#197], [#205], [#200], [#202], [#207], [#203],"
-                 " [#198], [#214], [#211], [#216], [#228], [#195],"
-                 " [#225], [#235], [#236], [#234], [#245], [#128],"
-                 " [#241], [#257], [#254], [#263], [#264] |")):
-            with self.subTest(destination=destination):
-                self.assertTrue(row(destination).endswith(tail))
-        history = section(self.spec, "## 20. Decision History",
-                          "# Appendix A")
-        entry = section(
-            history, "**The follow-up issue of a PR found by its title in "
-            "v0.10.0.**", "**Failed CI jobs rerun by the Implementer")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            207, "The follow-up issue of a PR found by its title in "
+            "v0.10.0.")
         for part in (
                 "Finding REV-6 of pull request #206",
                 "is titled exactly `Follow-ups from PR #<PR>`",
@@ -2865,23 +2662,6 @@ class FindingDecisionStopSkillTests(unittest.TestCase):
             "with one exception: `budget extend` while `next_action` is "
             "`checkpoint` (section 5).",
         ), decisions)
-
-    def test_the_other_rows_of_the_provenance_map_record_it(self) -> None:
-        spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
-        for destination, tail in (
-                ("§7.6", "[#147], [#197], [#214], [#241], [#257],"
-                 " [#254] |"),
-                ("§7.7", "[#147], [#197], [#214], [#234], [#241] |"),
-                ("§7.9", "[#180], [#197], [#214], [#225], [#235], [#236],"
-                 " [#128], [#241], [#254] |"),
-                ("§18.1", "[#114], [#202], [#214], [#241] |")):
-            with self.subTest(destination=destination):
-                rows = [line for line in spec_raw.splitlines()
-                        if line.startswith(f"| [{destination}](")]
-                self.assertEqual(len(rows), 1)
-                self.assertTrue(re.sub(
-                    r"\]\([^)]*\)", "]", rows[0].split(" | ")[-1]
-                ).endswith(tail))
 
     def test_rule_9_states_the_five_points(self) -> None:
         self.assert_in_order((
@@ -3232,32 +3012,33 @@ class OtherHeadsSkillTests(unittest.TestCase):
             ("# Appendix A", "# Appendix B", (
                 "then launches the new head, and that launch closes the "
                 "finished Reviewer. The fresh Reviewer verifies",)),
-            ("## 20. Decision History", "# Appendix A", (
-                "**Reviewers of other heads closed by `reviewer launch` in "
-                "v0.10.0.**",
-                "the Implementer skipped the step three times in a row, and "
-                "three finished Reviewers stayed open beside the working "
-                "one,",
-                "keeping the step by hand and having `status` and `reviewer "
-                "launch` report the open Reviewers of other heads; changing "
-                "only the wording of the skill; and deferring the issue.",
-                "closing only a Reviewer whose head has a review or a "
-                "`STOPPED` on the PR, and closing only one that Herdr does "
-                "not report as working, were not chosen.",
-                "an exit 3 for such a launch, and a launch that stops when a "
-                "closing fails, were not chosen.",
-                "On 2026-12-10, at the first review of the change, the "
-                "Developer decided that the `head` of an entry under "
-                "`retained` is always the commit that the Reviewer's name "
-                "stands for, read from the worktree's ownership record when "
-                "another commit is checked out, or `null`, and that the "
-                "checked-out commit is given under `checked_out`.",
-                "What stays a step by hand is the close before a launch at a "
-                "head that already has a Reviewer, for a same-head review "
-                "and after a Task amendment that changed no code;",)),
         ):
             with self.subTest(start=start):
                 self.assert_in_order(parts, section(spec, start, end))
+        self.assert_in_order((
+            "the Implementer skipped the step three times in a row, and "
+            "three finished Reviewers stayed open beside the working "
+            "one,",
+            "keeping the step by hand and having `status` and `reviewer "
+            "launch` report the open Reviewers of other heads; changing "
+            "only the wording of the skill; and deferring the issue.",
+            "closing only a Reviewer whose head has a review or a "
+            "`STOPPED` on the PR, and closing only one that Herdr does "
+            "not report as working, were not chosen.",
+            "an exit 3 for such a launch, and a launch that stops when a "
+            "closing fails, were not chosen.",
+            "On 2026-12-10, at the first review of the change, the "
+            "Developer decided that the `head` of an entry under "
+            "`retained` is always the commit that the Reviewer's name "
+            "stands for, read from the worktree's ownership record when "
+            "another commit is checked out, or `null`, and that the "
+            "checked-out commit is given under `checked_out`.",
+            "What stays a step by hand is the close before a launch at a "
+            "head that already has a Reviewer, for a same-head review "
+            "and after a Task amendment that changed no code;",
+        ), history_entry(
+            216, "Reviewers of other heads closed by `reviewer launch` "
+            "in v0.10.0."))
         # Neither §8.9 nor §15 names a close at a stop any longer.
         for start, end in (("### 8.9 Close", "### 8.10"),
                            ("## 15. Cleanup Policy", "## 16.")):
@@ -3272,45 +3053,6 @@ class OtherHeadsSkillTests(unittest.TestCase):
             "owned resources. The launch closes the Reviewers that the PR "
             "still has for its other heads, and lists those that it closed "
             "and those that it left. |", readme)
-
-    def test_the_provenance_map_records_it(self) -> None:
-        for destination in ("§4.2", "§4.3", "§7.10", "§8.3", "§8.9",
-                            "§10.1", "§12.2", "§14", "§15", "§16.1",
-                            "§16.2", "§16.3", "§20"):
-            with self.subTest(destination=destination):
-                rows = [line for line in self.spec_raw.splitlines()
-                        if line.startswith(f"| [{destination}](")]
-                self.assertEqual(len(rows), 1)
-                self.assertTrue(rows[0].endswith(
-                    ", [#216](https://github.com/MagiLand/magi-squad/"
-                    "issues/216)" + (
-                        ", [#228](https://github.com/MagiLand/magi-squad/"
-                        "issues/228)" if destination in (
-                            "§16.1", "§16.2", "§20")
-                        else "") + (
-                        ", [#195](https://github.com/MagiLand/magi-squad/"
-                        "issues/195)" if destination in ("§4.3", "§20")
-                        else "") + (
-                        ", [#225](https://github.com/MagiLand/magi-squad/"
-                        "issues/225)" if destination in (
-                            "§8.3", "§12.2", "§16.1", "§16.2", "§20")
-                        else "") + (
-                        ", [#235](https://github.com/MagiLand/magi-squad/"
-                        "issues/235)" if destination in (
-                            "§7.10", "§12.2", "§16.1", "§16.2", "§20")
-                        else "") + local_ci_link(destination)
-                    + reach_link(destination)
-                    + rename_link(destination)
-                    + owner_link(destination)
-                    + extension_link(destination)
-                    + lasting_link(destination)
-                    + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
-        # No other row names this change.
-        self.assertEqual(sum(
-            "issues/216)" in line for line in self.spec_raw.splitlines()
-            if line.startswith("| [§")), 13)
 
 
 # #195: the two quoted blocks, word for word as the issue gives them.
@@ -3853,38 +3595,11 @@ class ReaderSkillTests(unittest.TestCase):
             "the Reviewer and not a role: it has no forge identity, posts "
             "nothing, and decides nothing.\n_Avoid_: sub-reviewer, "
             "specialist reviewer, second reviewer\n", glossary)
-        # The rows of the sections this change edits end with it, or with it
-        # and later changes, and no other row names it.
-        link = ", [#195](https://github.com/MagiLand/magi-squad/issues/195)"
-        later = (
-            ", [#225](https://github.com/MagiLand/magi-squad/issues/225)"
-            ", [#235](https://github.com/MagiLand/magi-squad/issues/235)")
-        for destination in ("§3.5", "§4.3", "§7.3", "§12.3", "§12.4", "§19",
-                            "§20"):
-            with self.subTest(destination=destination):
-                rows = [line for line in self.spec_raw.splitlines()
-                        if line.startswith(f"| [{destination}](")]
-                self.assertEqual(len(rows), 1)
-                self.assertTrue(rows[0].endswith(link + (
-                    later if destination in ("§7.3", "§12.3", "§20")
-                    else "") + local_ci_link(destination)
-                    + reach_link(destination)
-                    + rename_link(destination)
-                    + owner_link(destination)
-                    + extension_link(destination)
-                    + lasting_link(destination)
-                    + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
-        self.assertEqual(sum(
-            "issues/195)" in line for line in self.spec_raw.splitlines()
-            if line.startswith("| [§")), 7)
 
     def test_the_history_records_the_decisions(self) -> None:
-        history = section(self.spec, "## 20. Decision History", "# Appendix A")
-        entry = section(
-            history, "**Failure-kinds reader in the Reviewer's first pass in "
-            "v0.10.0.**", "# Appendix A")
+        entry = history_entry(
+            195, "Failure-kinds reader in the Reviewer's first pass in "
+            "v0.10.0.")
         self.assert_each((
             "On #188 to #192 and #194, 21 of the 44 findings were first "
             "raised in pass 2 or later, and six of them, all blocking, lay on "
@@ -4181,29 +3896,10 @@ class EvidenceAndDecidedSkillTests(unittest.TestCase):
             "**Disposition**: The Implementer's recorded answer to a "
             "finding:", flat((PROJECT_ROOT / "GLOSSARY.md").read_text()))
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
-        link = "[#225](https://github.com/MagiLand/magi-squad/issues/225)"
-        later = (
-            ", [#235](https://github.com/MagiLand/magi-squad/issues/235)")
-        for destination in ("§7.3", "§7.5", "§7.9", "§8.3", "§10.2",
-                            "§12.2", "§12.3", "§16.1", "§16.2", "§20"):
-            with self.subTest(destination=destination):
-                rows = [line for line in raw.splitlines()
-                        if line.startswith(f"| [{destination}](")]
-                self.assertEqual(len(rows), 1)
-                self.assertTrue(rows[0].endswith(link + (
-                    "" if destination in ("§7.5", "§8.3") else later)
-                    + local_ci_link(destination)
-                    + reach_link(destination)
-                    + rename_link(destination)
-                    + owner_link(destination)
-                    + extension_link(destination)
-                    + lasting_link(destination)
-                    + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
-        self.assertEqual(raw.count(
+    def test_the_history_records_it(self) -> None:
+        raw = (PROJECT_ROOT / "docs/decisions/before-248/225.md"
+               ).read_text()
+        self.assertEqual(("\n" + raw).count(
             "\n**Dispositions `evidence` and `decided` in v1.0.0.** "), 1)
 
 
@@ -4588,32 +4284,9 @@ class EarlyStartSkillTests(unittest.TestCase):
             "_Avoid_: parallel review, optimistic review\n",
             (PROJECT_ROOT / "GLOSSARY.md").read_text())
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        link = ", [#235](https://github.com/MagiLand/magi-squad/issues/235)"
-        for destination in ("§7.3", "§7.9", "§7.10", "§9", "§10.2", "§12.2",
-                            "§12.3", "§16.1", "§16.2", "§18.2", "§20"):
-            with self.subTest(destination=destination):
-                rows = [line for line in self.spec_raw.splitlines()
-                        if line.startswith(f"| [{destination}](")]
-                self.assertEqual(len(rows), 1)
-                self.assertTrue(rows[0].endswith(
-                    link + local_ci_link(destination)
-                    + reach_link(destination)
-                    + rename_link(destination)
-                    + owner_link(destination)
-                    + extension_link(destination)
-                    + lasting_link(destination)
-                    + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
-        # No other row names this change.
-        self.assertEqual(sum(
-            "issues/235)" in line for line in self.spec_raw.splitlines()
-            if line.startswith("| [§")), 11)
-        entry = section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**A review may start while checks are pending in v1.0.0.**",
-            "\0")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            235, "A review may start while checks are pending in v1.0.0.")
         self.assert_each((
             "On 2026-12-22 the Developer made eight decisions.",
             "For an early start this relaxes two parts of the decision on "
@@ -4987,28 +4660,10 @@ class LocalCISkillTests(unittest.TestCase):
             "taken.\n_Avoid_: local tests, CI bypass\n",
             (PROJECT_ROOT / "GLOSSARY.md").read_text())
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/236)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            LOCAL_CI_ROWS)
-        for row in rows:
-            with self.subTest(row=row[:20]):
-                destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
-                self.assertTrue(row.endswith(
-                    local_ci_link("§9") + reach_link(destination)
-                    + rename_link(destination)
-                    + owner_link(destination)
-                    + extension_link(destination)
-                    + lasting_link(destination)
-                    + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
-        entry = section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**A local CI run may stand in for waiting checks in v1.0.0.**",
-            "\0")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            236, "A local CI run may stand in for waiting checks in "
+            "v1.0.0.")
         self.assert_each((
             "The Developer made thirteen decisions on 2026-12-22.",
             "`pr merge` gets no CI check,",
@@ -5322,27 +4977,10 @@ class CriterionReachSkillTests(unittest.TestCase):
             "outside them.\n_Avoid_: scope (which is what the Task covers), "
             "coverage\n", (PROJECT_ROOT / "GLOSSARY.md").read_text())
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/234)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            REACH_ROWS)
-        for row in rows:
-            with self.subTest(row=row[:20]):
-                destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
-                self.assertTrue(row.endswith(
-                    reach_link("§20") + rename_link(destination)
-                    + owner_link(destination)
-                    + extension_link(destination)
-                    + lasting_link(destination)
-                    + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
-        entry = section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**A criterion states its reach, and a second `NOT FIXED` asks "
-            "the Developer, in v1.0.0.**", "\0")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            234, "A criterion states its reach, and a second `NOT FIXED` "
+            "asks the Developer, in v1.0.0.")
         self.assert_each((
             "([#234](https://github.com/MagiLand/agent-squad/issues/234))",
             "On 2026-12-22 the Developer made two decisions.",
@@ -5368,24 +5006,9 @@ class RenameTests(unittest.TestCase):
         self.spec_raw = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
         self.spec = flat(self.spec_raw)
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/245)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            RENAME_ROWS)
-        for row in rows:
-            destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
-            self.assertTrue(row.endswith(
-                rename_link("§20") + owner_link(destination)
-                + extension_link(destination)
-                + lasting_link(destination)
-                + launch_link(destination)
-                + in_use_link(destination)
-                + spelling_link(destination) + " |"))
-        entry = section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**The project is renamed to Magi Squad in v1.0.0.**", "\0")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            245, "The project is renamed to Magi Squad in v1.0.0.")
         for part in (
                 "On 2026-12-24 the Developer chose the name Magi Squad,",
                 "No alias, and keeping the document file names, were not "
@@ -5409,7 +5032,8 @@ class RenameTests(unittest.TestCase):
                 "`.agent-squad-absent`", "`AGENT_SQUAD_`",
                 "`AGENT_SQUAD_PROBE`", "`docs/releases/`",
                 "`docs/verification/`", "`.out-of-scope/`",
-                "the recorded Reviewer cases", "the entries of §20",
+                "the recorded Reviewer cases",
+                "all files in `docs/decisions/before-248/`",
                 "the tag `v0.6.0`", "`tests/fixtures/forgejo/README.md`"):
             with self.subTest(name=name):
                 self.assertIn(name, layout)
@@ -5595,25 +5219,9 @@ class OwnerSkillTests(unittest.TestCase):
                 self.assert_each(parts, flat(
                     (PROJECT_ROOT / path).read_text()))
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/128)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            OWNER_ROWS)
-        for row in rows:
-            destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
-            self.assertTrue(row.endswith(
-                owner_link("§20").removeprefix(", ")
-                + extension_link(destination)
-                + lasting_link(destination)
-                + launch_link(destination)
-                + in_use_link(destination)
-                + spelling_link(destination) + " |"))
-        entry = section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**Several named Implementers in one repository in v1.0.0.**",
-            "\0")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            128, "Several named Implementers in one repository in v1.0.0.")
         self.assert_each((
             "On 2026-12-24 the Developer made six decisions.",
             "refusing always, and refusing only with several names, were "
@@ -6263,7 +5871,8 @@ class LaunchSkillTests(unittest.TestCase):
             "}\n", (PROJECT_ROOT / "README.md").read_text())
 
     def test_no_document_keeps_the_rules_of_before(self) -> None:
-        # The history (§20) and the row of the removed field name them.
+        # The history in `docs/decisions/` and the row of the removed field
+        # name them.
         rules = section(self.spec, "# Magi Squad", "## 20. Decision History")
         for path, text in (
             ("specification", rules),
@@ -6279,19 +5888,7 @@ class LaunchSkillTests(unittest.TestCase):
                 with self.subTest(path=path, old=old):
                     self.assertNotIn(old, text)
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/254)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            LAUNCH_ROWS)
-        for row in rows:
-            with self.subTest(row=row[:20]):
-                destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
-                self.assertTrue(row.endswith(
-                    launch_link("§20").removeprefix(", ")
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
+    def test_the_history_records_it(self) -> None:
         self.assert_each((
             "The Developer made the decisions on 2026-12-25 and 2026-12-28.",
             "A name that shows the issue, and a pool that can be configured, "
@@ -6316,10 +5913,9 @@ class LaunchSkillTests(unittest.TestCase):
             "the review-before-merge rule, because it changes what an agent "
             "may do without asking and refuses some configurations that "
             "v0.10.0 accepts.",
-        ), section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**An Implementer takes a free name when it is launched in "
-            "v1.0.0.**", "\0"))
+        ), history_entry(
+            254, "An Implementer takes a free name when it is launched in "
+            "v1.0.0."))
 
 
 class CheckpointSkillTests(unittest.TestCase):
@@ -6541,27 +6137,10 @@ class CheckpointSkillTests(unittest.TestCase):
                     body = self.spec.split("## 3. What Changes", 1)[1]
                     self.assertIn(rule, section(body, start, end))
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/241)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            EXTENSION_ROWS)
-        for row in rows:
-            with self.subTest(row=row[:20]):
-                link = extension_link("§20")
-                alone = "§18.3" in row[:10]
-                destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
-                self.assertTrue(row.endswith(
-                    (" | " + link.removeprefix(", ") if alone else link)
-                    + lasting_link(destination)
-                    + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
-        entry = section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**The review budget is extended once without asking in "
-            "v1.0.0.**", "\0")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            241, "The review budget is extended once without asking in "
+            "v1.0.0.")
         for part in (
             "On 2026-12-24 the Developer made seven decisions.",
             "a number that the Developer chose is a limit:",
@@ -7016,23 +6595,7 @@ class LastingEffectSkillTests(unittest.TestCase):
             "shown.\n_Avoid_: risk, possible defect, side effect\n",
             (PROJECT_ROOT / "GLOSSARY.md").read_text())
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/257)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            LASTING_ROWS)
-        link = lasting_link("§20")
-        self.assertEqual(
-            rows[0], "| [§3.8](#38-lasting-effects) | — | — | — | "
-            + link.removeprefix(", ") + " |")
-        for row in rows[1:]:
-            with self.subTest(row=row[:20]):
-                destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
-                self.assertTrue(row.endswith(
-                    link + launch_link(destination)
-                    + in_use_link(destination)
-                    + spelling_link(destination) + " |"))
+    def test_the_history_records_it(self) -> None:
         self.assert_each((
             "The Developer made eight decisions, the first on 2026-12-26 and "
             "the others on 2026-12-27.",
@@ -7047,10 +6610,9 @@ class LastingEffectSkillTests(unittest.TestCase):
             "To present the Task in every case, and to present it in none, "
             "were not chosen.",
             "under item 3 of the review-before-merge rule",
-        ), section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**A lasting effect is decided once, with the Task, in "
-            "v1.0.0.**", "\0"))
+        ), history_entry(
+            257, "A lasting effect is decided once, with the Task, in "
+            "v1.0.0."))
         self.assertIn(
             "- the decision about a lasting effect (#257): the skill tests "
             "check",
@@ -7195,20 +6757,9 @@ class CheckoutInUseTests(unittest.TestCase):
                     "workspace may be open in another Herdr session” applies "
                     "(#263) |", section(rows, start, " | | ") + " |")
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/263)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            IN_USE_ROWS)
-        for row in rows:
-            destination = re.match(r"\| \[(§[0-9.]+)\]", row)[1]
-            self.assertTrue(row.endswith(
-                in_use_link(destination) + spelling_link(destination)
-                + " |"))
-        entry = section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**A checkout that is still in use stays in v1.0.0.**", "\0")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            263, "A checkout that is still in use stays in v1.0.0.")
         for part in (
             "On 2026-12-28 the Developer made four decisions.",
             "A check for review checkouts only was not chosen.",
@@ -7314,18 +6865,10 @@ class UnusualSpellingTests(unittest.TestCase):
                 with self.subTest(start=start, rule=rule[:60]):
                     self.assertIn(rule, part)
 
-    def test_the_provenance_map_and_the_history_record_it(self) -> None:
-        rows = [line for line in self.spec_raw.splitlines()
-                if line.startswith("| [§") and "issues/264)" in line]
-        self.assertEqual(
-            tuple(re.match(r"\| \[(§[0-9.]+)\]", row)[1] for row in rows),
-            SPELLING_ROWS)
-        for row in rows:
-            self.assertTrue(row.endswith(spelling_link("§20") + " |"))
-        entry = section(
-            section(self.spec, "## 20. Decision History", "# Appendix A"),
-            "**Unusual spelling no longer gets past three checks in "
-            "v1.0.0.**", "\0")
+    def test_the_history_records_it(self) -> None:
+        entry = history_entry(
+            264, "Unusual spelling no longer gets past three checks in "
+            "v1.0.0.")
         for part in (
             "On 2026-12-28 the Developer made five decisions.",
             "to refuse a title with whitespace around it was not chosen.",

@@ -106,3 +106,14 @@ def between(text: str, before: str, after: str) -> str:
     (#180)."""
     start = text.index(before) + len(before)
     return text[start:text.index(after, start)]
+
+
+def flat(text: str) -> str:
+    """The text with each run of whitespace as one space."""
+    return " ".join(text.split())
+
+
+def section(text: str, start: str, end: str) -> str:
+    """What follows the first ``start``, up to the next ``end`` or, when
+    there is none, to the end of the text."""
+    return text.split(start, 1)[1].split(end, 1)[0]
