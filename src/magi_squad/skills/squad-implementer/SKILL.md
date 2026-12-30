@@ -1254,31 +1254,34 @@ anew before you repeat a step or send a report:
    `ci-exception` (section 7).
 4. **The other kinds.** Reply on the threads of `unaddressed_findings`; a
    `merge_hold` needs the Developer's release, as above; `base_moved` is handled
-   as below; after `not_approved` or `not_open`, act on `next_action`.
+   as below, without a first try of `pr merge`; after `not_approved` or
+   `not_open`, act on `next_action`.
 
 When `next_action` is `merge`, or the Developer instructs the merge, proceed
 without another confirmation once every entry has a `flag` that counts, apart
 from a moved base that the Developer accepted. Run `pr merge` with the options
-that `merge_blockers` names as `flag`, and with `--accept-local-ci` only while
-the local pass counts under “Using a local CI run” in section 3. A `flag` never
-replaces the Developer's instruction to merge. After a refusal, read `status`
-again and handle its entries.
+that `merge_blockers` names as `flag`, with `--accept-local-ci` only while the
+local pass counts under “Using a local CI run” in section 3, and with
+`--accept-moved-base` only when the Developer accepted the moved base. A `flag`
+never replaces the Developer's instruction to merge. After a refusal, read
+`status` again and handle its entries.
 
-Run `magi-squad pr merge --as implementer --pr <PR>` from the primary
-checkout under the standing instruction or the Developer's later instruction.
-If the approved SHA is no longer the head, the newer head must be reviewed.
-If `pr merge` refuses because the base moved, under either a standing or an
-explicit merge instruction, merge the fetched base branch into the PR branch
-in the issue worktree (do not rebase), resolve conflicts within the Task,
-validate, push, update the report,
-and request review of the new head. Reapply the hold rule after the push.
-When the review budget is used up, follow “The checkpoint” in section 5 while
-`budget.automatic_extension_available` in `status --json` is `true`; when it is
-`false`, report and wait. Report and wait as well when a conflict needs a
-choice outside the Task. A same-head review still carries the old merge-base
-and does not fix this refusal. `--accept-moved-base` remains the Developer's explicit
-choice. The `pr_hold_label` hold label is not a merge hold: `pr merge`
-ignores it, and the label stays on the PR.
+Run `magi-squad pr merge --as implementer --pr <PR>` from the primary checkout
+under the standing instruction or the Developer's later instruction. If the
+approved SHA is no longer the head, the newer head must be reviewed. If
+`merge_blockers` lists `base_moved` or `pr merge` refuses because the base
+moved, under either a standing or an explicit merge instruction, and the
+Developer has not accepted the moved base, merge the fetched base branch into
+the PR branch in the issue worktree (do not rebase), resolve conflicts within
+the Task, validate, push, update the report, and request review of the new head.
+Reapply the hold rule after the push. When the review budget is used up, follow
+“The checkpoint” in section 5 while `budget.automatic_extension_available` in
+`status --json` is `true`; when it is `false`, report and wait. Report and wait
+as well when a conflict needs a choice outside the Task. A same-head review
+still carries the old merge-base and does not fix this refusal.
+`--accept-moved-base` remains the Developer's explicit choice. The
+`pr_hold_label` hold label is not a merge hold: `pr merge` ignores it, and the
+label stays on the PR.
 
 Report visible human-approval or required-check requirements and any forge
 refusal. After a successful merge the PR description is frozen: `pr report`

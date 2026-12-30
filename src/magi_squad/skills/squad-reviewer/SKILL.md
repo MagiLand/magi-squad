@@ -420,7 +420,7 @@ local CI run:
   `pending`, `none`, or `unavailable`, publish the verdict the other evidence
   supports, list the unresolved checks in Evidence, and raise a blocking
   finding only where an acceptance criterion or repository guidance requires
-  that result.
+  that result. What you give `review post` for these checks is said below.
 - Request evidence the Implementer can supply, such as a test list, a
   duration, or an earlier run, through a finding; it is blocking when an
   acceptance criterion depends on it. The Implementer answers such a finding
@@ -457,8 +457,10 @@ stay as they are, also for a summary of `none` or `unavailable`:
   after you read the workflow definition at `head` and confirm that the job
   runs that test. Judge a test that no check runs as above.
 
-Name every pending and exempted check with `--required-check`, and every run
-still in `unfinished_runs` in the text of Evidence (section 7).
+In every review, an early start or not, and after the wait that applies to it,
+name every check that is still pending and every exempted check with
+`--required-check`, and every run still in `unfinished_runs` in the text of
+Evidence (section 7).
 
 **A local CI run.** This part applies only when `local_ci` in `status --json`
 is not `null`. The Implementer may then run the repository's own `script` on a
@@ -666,9 +668,10 @@ reader's report, each entry that says something is missing or wrong is one
 item, and the reader's `Items:` line does not set the count. Nothing in the CLI
 reads these lines.
 
-In an early start (section 5), give `review post` the option `--required-check
-<name>` once for each check that is pending or exempted, with the `name` that
-`ci.checks` gives. Give it also for each job that you rely on and that has no
+In every review, an early start or not, and after the wait that applies to it
+(section 5), give `review post` the option `--required-check <name>` once for
+each check that is still pending or exempted, with the `name` that `ci.checks`
+gives. Give it also for each job that you rely on and that has no
 check yet, when you can tell the name that the forge will show. `pr merge`
 refuses until each of these checks has passed; a skipped or a missing one
 refuses too. When there is no such check, leave the option out.
@@ -682,10 +685,8 @@ refuses an Evidence file that has one, so begin no line with these words. An
 approving review with such a check or run says in its summary that the checks and runs named in Evidence must pass before the merge.
 
 When `local_ci` in `status --json` is not `null` (section 5), every review gives
-`review post` the option `--local-ci` with its answer, on one line. When a local
-pass exists at `head`, the two paragraphs above also apply outside an early
-start, for the checks and runs that are still pending. With an accepted local
-run, the text of Evidence says of each pending check that it must pass or be
+`review post` the option `--local-ci` with its answer, on one line. With an
+accepted local run, the text of Evidence says of each pending check that it must pass or be
 covered by a local pass, and the summary of an approving review says the same.
 With `not accepted`, both stay as the paragraphs above have them.
 

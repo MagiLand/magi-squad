@@ -773,7 +773,8 @@ class CiResultSkillTests(unittest.TestCase):
             "publish the verdict the other evidence supports, list the "
             "unresolved checks in Evidence, and raise a blocking finding "
             "only where an acceptance criterion or repository guidance "
-            "requires that result.",
+            "requires that result. What you give `review post` for these "
+            "checks is said below.",
             "Request evidence the Implementer can supply, such as a test "
             "list, a duration, or an earlier run, through a finding; it is "
             "blocking when an acceptance criterion depends on it.",
@@ -4111,9 +4112,11 @@ class EarlyStartSkillTests(unittest.TestCase):
             "**A test you cannot run.** It may rest on a pending or exempted "
             "check only after you read the workflow definition at `head` and "
             "confirm that the job runs that test. Judge a test that no check "
-            "runs as above. Name every pending and exempted check with "
-            "`--required-check`, and every run still in `unfinished_runs` in "
-            "the text of Evidence (section 7).",
+            "runs as above. In every review, an early start or not, and "
+            "after the wait that applies to it, name every check that is "
+            "still pending and every exempted check with `--required-check`, "
+            "and every run still in `unfinished_runs` in the text of "
+            "Evidence (section 7).",
         ), review)
         # The default rules stand before the early start that changes them,
         # and point to it.
@@ -4148,10 +4151,7 @@ class EarlyStartSkillTests(unittest.TestCase):
             "the Reviewer cannot run:* it may rest on a pending or exempted "
             "check only after the Reviewer reads the workflow definition at "
             "the pinned head and confirms that the job runs that test; a "
-            "test that no check runs is judged as above. The Reviewer names "
-            "every pending and exempted check with `--required-check`, and "
-            "every run still in `unfinished_runs` in the text of Evidence "
-            "(rule 7, #272).",
+            "test that no check runs is judged as above.",
             "and a failed check still prevents approval, except one that the "
             "rules for an early start above exempt (#235).",
         ), rule)
@@ -4172,22 +4172,23 @@ class EarlyStartSkillTests(unittest.TestCase):
             "section 5 exempts in an early start.",
         ), section(self.reviewer, "## 7. Publish", "## 8."))
         self.assertIn(
-            "**Required before merge (#235, #272).** In an early start (rule "
-            "5) the Reviewer passes `--required-check <name>` to `review "
-            "post` once for each check that is pending or exempted, and once "
-            "for each job that it relies on and that has no check yet, when "
-            "it can tell the name that the forge will show; the CLI writes "
-            "the names into the line `Required before merge:` (§7.3), and "
-            "`pr merge` refuses until each of these checks has passed "
-            "(§7.10). The text of `## Evidence` says what the option cannot: "
-            "each job whose name the Reviewer cannot tell, each run still in "
-            "`unfinished_runs` by its `id`, what asks for each result (the "
-            "criterion or the guidance, when one does), and, for an exempted "
-            "failure, what shows that the change did not cause it. An "
-            "approving review with such a check or run says in its summary "
-            "that the checks and runs named in Evidence must pass before the "
-            "merge. Approval requires no failed check at `head`, except one "
-            "that rule 5 exempts in an early start.",
+            "**Required before merge (#235, #272).** In every review, an "
+            "early start or not, and after the wait that applies to it (rule "
+            "5), the Reviewer passes `--required-check <name>` to `review "
+            "post` once for each check that is still pending or exempted, "
+            "and once for each job that it relies on and that has no check "
+            "yet, when it can tell the name that the forge will show; the "
+            "CLI writes the names into the line `Required before merge:` "
+            "(§7.3), and `pr merge` refuses until each of these checks has "
+            "passed (§7.10). The text of `## Evidence` says what the option "
+            "cannot: each job whose name the Reviewer cannot tell, each run "
+            "still in `unfinished_runs` by its `id`, what asks for each "
+            "result (the criterion or the guidance, when one does), and, for "
+            "an exempted failure, what shows that the change did not cause "
+            "it. An approving review with such a check or run says in its "
+            "summary that the checks and runs named in Evidence must pass "
+            "before the merge. Approval requires no failed check at `head`, "
+            "except one that rule 5 exempts in an early start.",
             section(self.review_rules, "7. **Publish", "8. **Hand off"))
 
     def test_the_documents_state_the_setting(self) -> None:
@@ -4384,8 +4385,10 @@ class LocalCISkillTests(unittest.TestCase):
             section(self.implementer, "## 3. Request review", "### Starting"))
         self.assertIn(
             "Run `pr merge` with the options that `merge_blockers` names as "
-            "`flag`, and with `--accept-local-ci` only while the local pass "
-            "counts under “Using a local CI run” in section 3.",
+            "`flag`, with `--accept-local-ci` only while the local pass "
+            "counts under “Using a local CI run” in section 3, and with "
+            "`--accept-moved-base` only when the Developer accepted the "
+            "moved base.",
             section(self.implementer, "## 8. Approval", "## 9."))
 
     def test_the_implementer_acts_on_every_end_of_the_command(self) -> None:
@@ -4457,8 +4460,9 @@ class LocalCISkillTests(unittest.TestCase):
         ), section(self.rules, "3. **Request a review",
                    "4. **Asynchronous handoff"))
         self.assert_each((
-            "and with `--accept-local-ci` only while the local pass counts "
-            "under rule 3 (#236).",
+            "with `--accept-local-ci` only while the local pass counts under "
+            "rule 3 (#236), and with `--accept-moved-base` only when the "
+            "Developer accepted the moved base.",
             "the Implementer reports “approved at `<full-sha>`, ready to "
             "merge” only when the condition above holds for every entry, "
             "with the same lists, and names the local result (#236, #272).",
