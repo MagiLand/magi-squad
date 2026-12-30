@@ -458,34 +458,39 @@ checks that are still pending.
 ### A moved base before a review
 
 Before each push of new commits that a review follows, commit your changes,
-because Git can refuse a merge into a worktree with uncommitted ones. Then fetch
-the base branch and, when it has commits that the PR branch does not hold, merge
-it into the PR branch in the issue worktree, so that one review covers both.
-Validate the result, commit what the validation makes you change, and push. This
-holds for the push before the first review, for fixes, for an amended Task, and
-for a change that follows from an answer. Do not rebase. Resolve conflicts
-within the Task, and report and wait when one needs a choice outside it. Merge
-once for each push: a base that moves after the push is no reason for another
-merge before the launch. A review at an unchanged head stays at that head. The
-push of a base update of an approved head follows section 8 instead.
+because the merge starts from the last commit. Then fetch the base branch and,
+when it has commits that the PR branch does not hold, merge it into the PR
+branch as “How to merge the base branch” below says, so that one review covers
+both. Validate the result, commit what the validation makes you change, and
+push. This holds for the push before the first review, for fixes, for an amended
+Task, and for a change that follows from an answer. Do not rebase. Resolve
+conflicts within the Task, and report and wait when one needs a choice outside
+it. Merge once for each push: a base that moves after the push is no reason for
+another merge before the launch. A review at an unchanged head stays at that
+head. The push of a base update of an approved head follows section 8 instead.
 
-**Local files that Git ignores.** A merge replaces a local file that Git
-ignores, without a word, when the base branch adds a file in its place, and
-nothing brings the old content back. So before every merge of the base branch
-into the issue worktree, here and in section 8, compare two lists there, after
-the commit and the fetch:
+**How to merge the base branch.** An ordinary merge in the issue worktree
+replaces a local file that Git ignores, without a word, when the merge writes a
+file in its place. Nothing brings the old content back, and
+`--no-overwrite-ignore` does not prevent it. So never run that merge in the
+issue worktree. Whenever you merge the base branch, here and in section 8, make
+the merge in a temporary worktree, which holds no local files, and fast-forward
+the issue worktree to the result. `<merge-dir>` is
+`<scratch_root>/issue-<N>/merge`, as an absolute path. When it is left from an
+attempt that was broken off, first remove it with `git worktree remove --force
+<merge-dir>`.
 
-- `git ls-files --others --ignored --exclude-standard --directory` names what
-  Git ignores;
-- `git diff --name-only --no-renames --diff-filter=A HEAD origin/<base-branch>`
-  names the files that the base branch would add.
-
-A local file is at risk when an added path and an ignored one are the same, or
-when one lies below the other. A path in a directory that either side renamed
-also counts at its new place. When a local file would be lost, or you cannot
-tell, do not merge: leave the files as they are, report the paths to the
-Developer, and wait. The option `--no-overwrite-ignore` does not protect them in
-an ordinary merge.
+1. In the issue worktree, with your changes committed and the base branch
+   fetched, run `git worktree add --detach <merge-dir> HEAD`.
+2. In `<merge-dir>`, run `git merge --no-edit origin/<base-branch>`. Resolve and
+   commit a conflict there. Read the full SHA of the result with
+   `git rev-parse HEAD`.
+3. In the issue worktree, run
+   `git merge --ff-only --no-overwrite-ignore <full-sha>` with that SHA. Git
+   refuses this when a local file is in the way, also an ignored one. Then leave
+   the files and `<merge-dir>` as they are, report the paths that Git names to
+   the Developer, and wait. Once that is settled, repeat this step.
+4. After the fast-forward, run `git worktree remove <merge-dir>`.
 
 ### Starting a review early
 
@@ -1361,11 +1366,10 @@ leave it as it is, also while the approval waits for the Developer.
 **The update.**
 
 1. Note `approval.reviewed_head`.
-2. Fetch the base branch, compare the two lists of “Local files that Git
-   ignores” in section 3, and merge the base branch into the PR branch in the
-   issue worktree, without changing anything in the merge. Do not rebase. When
-   Git reports a conflict, resolve it within the Task, or report and wait when
-   it needs a choice outside it.
+2. Fetch the base branch and merge it into the PR branch as “How to merge the
+   base branch” in section 3 says, without changing anything in the merge. Do
+   not rebase. When Git reports a conflict, resolve it within the Task, or
+   report and wait when it needs a choice outside it.
 3. Run what the repository asks for before every push, push, and update the
    report. When that run shows that the merged code needs a change, make the
    change as a commit of its own; the new head then needs a review.

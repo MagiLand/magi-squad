@@ -17,32 +17,34 @@ SKILL = {
     ),
     "3. Request review": (
         "Before each push of new commits that a review follows, commit your "
-        "changes, because Git can refuse a merge into a worktree with "
-        "uncommitted ones. Then fetch the "
-        "base branch and, when it has commits that the PR branch does not "
-        "hold, merge it into the PR branch in the issue worktree, so that "
-        "one review covers both. Validate the result, commit what the "
-        "validation makes you change, and push. This holds for the push "
-        "before the first "
-        "review, for fixes, for an amended Task, and for a change that "
-        "follows from an answer. Do not rebase. Resolve conflicts within the "
-        "Task, and report and wait when one needs a choice outside it. Merge "
-        "once for each push: a base that moves "
-        "after the push is no reason for another merge before the launch. A "
-        "review at an unchanged head stays at that head. The push of a base "
-        "update of an approved head follows section 8 instead.",
-        "So before every merge of the base branch into the issue worktree, "
-        "here and in section 8, compare two lists there, after the commit "
-        "and the fetch: - `git ls-files --others --ignored "
-        "--exclude-standard --directory` names what Git ignores; - `git diff "
-        "--name-only --no-renames --diff-filter=A HEAD "
-        "origin/<base-branch>` names the files that the base branch would "
-        "add.",
-        "A local file is at risk when an added path and an ignored one are "
-        "the same, or when one lies below the other. A path in a directory "
-        "that either side renamed also counts at its new place. When a local "
-        "file would be lost, or you cannot tell, do not merge: leave the "
-        "files as they are, report the paths to the Developer, and wait.",
+        "changes, because the merge starts from the last commit. Then fetch "
+        "the base branch and, when it has commits that the PR branch does "
+        "not hold, merge it into the PR branch as “How to merge the base "
+        "branch” below says, so that one review covers both. Validate the "
+        "result, commit what the validation makes you change, and push. This "
+        "holds for the push before the first review, for fixes, for an "
+        "amended Task, and for a change that follows from an answer. Do not "
+        "rebase. Resolve conflicts within the Task, and report and wait when "
+        "one needs a choice outside it. Merge once for each push: a base "
+        "that moves after the push is no reason for another merge before the "
+        "launch. A review at an unchanged head stays at that head. The push "
+        "of a base update of an approved head follows section 8 instead.",
+        # REV-11 of PR #282: Git overwrites ignored files in a merge.
+        "So never run that merge in the issue worktree. Whenever you merge "
+        "the base branch, here and in section 8, make the merge in a "
+        "temporary worktree, which holds no local files, and fast-forward "
+        "the issue worktree to the result.",
+        "1. In the issue worktree, with your changes committed and the base "
+        "branch fetched, run `git worktree add --detach <merge-dir> HEAD`. "
+        "2. In `<merge-dir>`, run `git merge --no-edit "
+        "origin/<base-branch>`. Resolve and commit a conflict there. Read "
+        "the full SHA of the result with `git rev-parse HEAD`. 3. In the "
+        "issue worktree, run `git merge --ff-only --no-overwrite-ignore "
+        "<full-sha>` with that SHA. Git refuses this when a local file is in "
+        "the way, also an ignored one. Then leave the files and "
+        "`<merge-dir>` as they are, report the paths that Git names to the "
+        "Developer, and wait. Once that is settled, repeat this step. 4. "
+        "After the fast-forward, run `git worktree remove <merge-dir>`.",
         "4. The head is no base update of an approved commit: "
         "`approval.base_updates` in `status --json` is empty. No local pass "
         "counts at a base update (section 8).",
@@ -103,11 +105,10 @@ SKILL = {
         "update. When CI has not passed there, the update comes first, and "
         "the run follows at the new head once CI has passed there.",
         # Point 3: the update.
-        "1. Note `approval.reviewed_head`. 2. Fetch the base branch, compare "
-        "the two lists of “Local files that Git ignores” in section 3, and "
-        "merge the base branch into the PR branch in the issue worktree, "
-        "without changing anything in the merge. Do not rebase. When Git "
-        "reports a conflict, "
+        "1. Note `approval.reviewed_head`. 2. Fetch the base branch and "
+        "merge it into the PR branch as “How to merge the base branch” in "
+        "section 3 says, without changing anything in the merge. Do not "
+        "rebase. When Git reports a conflict, "
         "resolve it within the Task, or report and wait when it needs a "
         "choice outside it. 3. Run what the repository asks for before every "
         "push, push, and update the report.",
@@ -200,15 +201,15 @@ SPEC = (
     ("### 7.10 ", "## 8. ", "besides `base_moved` and the released "
      "`merge_hold`, which stays listed with the `flag` "
      "`--accept-merge-hold`, `merge_blockers` lists only CI entries."),
-    ("### 7.10 ", "## 8. ", "first makes sure that no local file that Git "
-     "ignores is overwritten (§12.2 rule 3)"),
+    ("### 7.10 ", "## 8. ", "in a temporary worktree so that no ignored "
+     "local file is overwritten (§12.2 rule 3)"),
     ("### 7.10 ", "## 8. ", "with `git merge --ff-only --no-overwrite-ignore "
      "<full-sha>`, which refuses to overwrite a local file"),
     ("3. **Request a review", "4. **Asynchronous handoff",
-     "When a local file would be lost, or the Implementer cannot tell, it "
-     "does not merge, reports the paths, and waits."),
+     "it makes the merge in a temporary detached worktree, "
+     "`<scratch_root>/issue-<N>/merge`, which holds no local files,"),
     ("8. **Approval and merge [adapted]", "**Review before merge",
-     "makes sure as in rule 3 that no ignored local file is overwritten,"),
+     "merges the fetched base branch in the way that rule 3 gives,"),
     ("### 7.10 ", "## 8. ", "so it can neither hide a moved base nor make a "
      "review valid."),
     ("### 7.10 ", "## 8. ", "which after a base update is the update and "

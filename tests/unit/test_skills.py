@@ -5134,7 +5134,11 @@ class OwnerSkillTests(unittest.TestCase):
             "run `git worktree remove` for it only on the Developer's "
             "instruction, and leave its branch.",
         ), publish)
-        self.assertNotIn("git worktree add", self.implementer)
+        # The one other worktree is the temporary one for a merge of the base
+        # branch (#250): detached, so it can never stand in for this one.
+        self.assertEqual(self.implementer.count("git worktree add"), 1)
+        self.assertIn(
+            "`git worktree add --detach <merge-dir> HEAD`", self.implementer)
 
     def test_later_work_refers_to_the_comparison(self) -> None:
         for start, end, rule in (
