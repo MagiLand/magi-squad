@@ -16,6 +16,7 @@ import subprocess
 
 from .initialization import (
     AgentKind,
+    GateError,
     ImplementerConfiguration,
     MagiSquadError,
     Repository,
@@ -23,7 +24,7 @@ from .initialization import (
     decode_json,
     list_worktrees,
 )
-from .conventions import SHA, TAG, render_line
+from .conventions import AGENT_NAME, SHA, TAG, render_line
 
 
 class HerdrError(MagiSquadError):
@@ -58,7 +59,6 @@ REVIEW_DELIVERY = {
     AgentKind.CLAUDE: "agent_prompt",
     AgentKind.CODEX: "agent_prompt",
 }
-AGENT_NAME = r"[a-z][a-z0-9_-]{0,31}"
 AGENT_STATES = {"idle", "working", "blocked", "done", "unknown"}
 PS_TIMEOUT_SECONDS = 10
 # How long a start is tried again while Herdr says that the pane is busy.
@@ -92,6 +92,17 @@ def request_line(
         f"{prefix}squad-reviewer pr={pr} head={head} base={base}"
         f" implementer={implementer}"
     )
+
+
+# It ends an agent's conversation, and the next line begins a new one. The
+# line after ``/new`` can be lost with Codex (§8.11, #249).
+FRESH_SESSION = "/clear"
+
+
+def start_line(kind: AgentKind, issue: int) -> str:
+    """The line on which an Implementer begins an assigned issue (§8.11)."""
+    prefix = {AgentKind.CLAUDE: "/", AgentKind.CODEX: "$"}[kind]
+    return f"{prefix}squad-implementer issue={issue}"
 
 
 def result_message(pr: int, head: str, verdict: str) -> str:
@@ -172,6 +183,11 @@ class HerdrAgent:
     def state(self) -> str:
         """The agent's state in the words of an error."""
         return "starting" if self.kind is None else self.status
+
+    @property
+    def ready(self) -> bool:
+        """Whether it takes the next line as a new turn (#249)."""
+        return self.state in ("idle", "done")
 
 
 @dataclass(frozen=True)
@@ -417,6 +433,38 @@ class HerdrClient:
             f"Implementer {name!r} does not run in the Herdr session"
             f" {found.session.name}" + (f": {reason}" if reason else "")
         )
+
+    def require_ready(self, name: str, *, again: bool = False) -> None:
+        """Refuse an Implementer that does not run (exit 1), and one that
+        runs and is not ready for input (exit 4).
+
+        The search for the session has read the agent's state. ``again``
+        reads it anew, for a check directly before a line is sent; the
+        agent can still begin a turn before the line arrives (§8.11, #249).
+        """
+        self.require_running(name)
+        found = self._resolved()
+        agent = found.named(name)
+        if again:
+            value = self._get_agent(name, role="Implementer")
+            agent = None if value is None else _listed_agent(
+                value, tuple(
+                    w.root for w in list_worktrees(self._repository.primary)
+                ), self._removed_worktrees,
+            )
+        reason = (
+            "it has exited" if agent is None
+            else not_running(agent, self._repository))
+        if reason is not None:
+            raise HerdrError(
+                f"Implementer {name!r} no longer runs in the Herdr session"
+                f" {found.session.name}: {reason}"
+            )
+        if not agent.ready:
+            raise GateError(
+                f"Implementer {name!r} is not ready for input: its agent in"
+                f" the Herdr session {found.session.name} is {agent.state}"
+            )
 
     def use_inherited_session(self) -> None:
         """Fall back to the calling process's session (doctor only)."""

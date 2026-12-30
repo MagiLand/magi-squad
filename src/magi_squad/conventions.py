@@ -18,6 +18,8 @@ MERGE_INSTRUCTION = "Standing merge instruction: merge when approved."
 MERGE_WITHDRAWAL = "Standing merge instruction withdrawn."
 SHA = r"(?:[0-9a-f]{40}|[0-9a-f]{64})"
 NUMBER = r"[1-9][0-9]*"
+# Herdr's rule for the name of an agent (§8.1).
+AGENT_NAME = r"[a-z][a-z0-9_-]{0,31}"
 FINDING_ID = rf"REV-{NUMBER}"
 # The decision record line of §7.6: body text the CLI composes, not a
 # tagged line, so the DECISION header and the protocol tag stay unchanged.
@@ -91,6 +93,12 @@ PATTERNS = {
         rf"{re.escape(TAG)} EXTENDED budget=(?P<budget>{NUMBER})"
     ),
     "note": re.compile(rf"{re.escape(TAG)} NOTE role=(?P<role>implementer)"),
+    # The start of an issue that one agent assigned to an Implementer, and
+    # whether the Developer allowed the merge (§7.1, #249).
+    "start": re.compile(
+        rf"{re.escape(TAG)} START implementer=(?P<implementer>{AGENT_NAME})"
+        r" merge=(?P<merge>approved|developer)"
+    ),
     "finding": re.compile(
         rf"\[(?P<finding>{FINDING_ID})\]"
         r"\[(?P<severity>blocking|optional)\]"
@@ -159,6 +167,11 @@ def render_line(kind: str, **fields: object) -> str:
         line = f'{TAG} EXTENDED budget={fields["budget"]}'
     elif kind == "note":
         line = f'{TAG} NOTE role={fields["role"]}'
+    elif kind == "start":
+        line = (
+            f'{TAG} START implementer={fields["implementer"]}'
+            f' merge={fields["merge"]}'
+        )
     elif kind == "finding":
         line = (
             f'[{fields["finding"]}][{fields["severity"]}]'
@@ -187,6 +200,31 @@ def is_note(body: str) -> bool:
     except MagiSquadError:
         return False
     return parsed is not None and parsed.kind == "note"
+
+
+def start_text(text: str) -> str:
+    """The words of a ``START`` as they are posted and compared: with LF
+    line ends, and without white space at the two ends (#249)."""
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def read_start(comment: Evidence, implementer: str) -> dict | None:
+    """What a valid ``START`` says: ``implementer``, ``merge``, and
+    ``text``, the words below the line; null for any other comment (§7.1).
+
+    Only the Implementer identity posts one. A login in
+    ``developer_accounts`` does not make a comment count.
+    """
+    if comment.author.casefold() != implementer.casefold():
+        return None
+    line, _, text = comment.body.partition("\n")
+    try:
+        parsed = parse_line(line)
+    except MagiSquadError:
+        return None
+    if parsed is None or parsed.kind != "start":
+        return None
+    return {**parsed.fields, "text": start_text(text)}
 
 
 # A review's last section: it runs to the end of the body, so a level-2

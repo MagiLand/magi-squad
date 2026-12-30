@@ -40,7 +40,9 @@ IMPLEMENTATION_OWNER = "agent-squad-implementation.json"
 CLEANUP_MARKER = "agent-squad-cleanup-"
 # The fields of an ownership record of version 1. Version 2 adds the
 # Implementer's name, and its ``pr`` is null until the issue has a pull
-# request (spec §5.2, #128).
+# request (spec §5.2, #128). The record of an assigned issue also has
+# ``start_comment``, the ID of its START comment, null until that is posted
+# (#249).
 RECORD_FIELDS = frozenset({
     "schema_version", "path", "common", "branch", "issue", "pr",
 })
@@ -127,8 +129,10 @@ def record_problem(
     version = owner.get("schema_version") if isinstance(owner, dict) else None
     if type(version) is not int or version not in (1, 2):
         return "it has no supported schema_version"
-    if set(owner) != RECORD_FIELDS | ({"implementer"} if version == 2
-                                      else set()):
+    added, optional = (
+        ({"implementer"}, {"start_comment"}) if version == 2
+        else (set(), set()))
+    if set(owner) - optional != RECORD_FIELDS | added:
         return f"its fields are not those of version {version}"
     for name in ("path", "common", "branch", "implementer"):
         if name in owner and not isinstance(owner[name], str):
@@ -140,6 +144,9 @@ def record_problem(
         type(owner["pr"]) is not int or owner["pr"] < 1
     ):
         return "pr is not a positive integer"
+    start = owner.get("start_comment")
+    if start is not None and (type(start) is not int or start < 1):
+        return "start_comment is neither null nor a positive integer"
     if owner["common"] != str(repository.common):
         return "it names another repository"
     root = repository.resolve_root(repository.configuration.worktree_root)

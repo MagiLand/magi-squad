@@ -42,6 +42,7 @@ from .conventions import (
     newer,
     opens_with,
     parse_line,
+    read_start,
     record_conflict,
     refuse_closing_reference,
     refuse_partial_closing,
@@ -716,19 +717,21 @@ def workflow_paths(
 
 
 def view_issue(repository: Repository, forge: Forge, number: int) -> dict:
-    from .owners import reported_issue_owner
+    from .owners import reported_issue
 
     record = forge.issue(number)
+    account = repository.configuration.implementer.forge_account
     return {
         **record,
         "comments": [
-            {**asdict(c), "agent_note": is_note(c.body)}
+            {**asdict(c), "agent_note": is_note(c.body),
+             "agent_start": read_start(c, account) is not None}
             for c in record["comments"]
         ],
         # Only this read asks for dependencies (#144).
         **forge.issue_dependencies(number),
         "paths": workflow_paths(repository, issue=number),
-        "implementer": reported_issue_owner(repository, number),
+        **reported_issue(repository, number, record["comments"]),
     }
 
 

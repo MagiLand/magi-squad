@@ -1,20 +1,26 @@
 """The Implementer that owns an issue or a pull request, and the commands
-that set or show it: ``issue start``, ``issue reassign``, and ``implementer
-name`` (spec §5.2, #128, #254)."""
+that set or show it: ``issue start``, which can also assign an issue to
+another Implementer, ``issue reassign``, and ``implementer name`` (spec §5.2,
+§8.11, #128, #254, #249)."""
 
 from __future__ import annotations
 
+from collections.abc import Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TypedDict
 
-from .forge import Forge
+from .conventions import read_start, render_line, start_text
+from .forge import Evidence, Forge
 from .herdr import (
     CallerUnknownError,
+    FRESH_SESSION,
     HerdrAgent,
     HerdrClient,
     HerdrSession,
     not_running,
     runs,
+    start_line,
 )
 from .initialization import (
     GateError,
@@ -95,17 +101,6 @@ def recorded_owner(
     )
 
 
-def issue_owner(repository: Repository, issue: int) -> str:
-    """The owner of an issue, which has none before it starts (exit 1)."""
-    path = issue_worktree(repository, issue)
-    if registered_worktree(repository, path) is None:
-        raise MagiSquadError(
-            f"issue #{issue} has no owner: no worktree is registered at"
-            f" {path}"
-        )
-    return recorded_owner(repository, linked_record(repository, path))[1]
-
-
 def pr_owner(repository: Repository, pr: int) -> str:
     """The owner of a pull request. One that no record names, or several,
     has none (exit 1), not even the bare prefix; a record that is not valid
@@ -141,13 +136,40 @@ def reported_pr_owner(repository: Repository, pr: int) -> str | None:
         return None
 
 
-def reported_issue_owner(repository: Repository, issue: int) -> str | None:
-    """The owner as ``issue view`` reports it: null in place of an error,
-    and null for an issue that has not started."""
+def reported_issue(
+    repository: Repository, issue: int, comments: Iterable[Evidence],
+) -> dict:
+    """The owner and the ``START`` that counts, as ``issue view`` reports
+    them, both from one read of the record: null in place of an error, and
+    null for an issue that has not started.
+
+    The record names the comment (§5.2), so an old ``START`` does not count
+    again after the issue was moved, or given up and started again (#249).
+    """
+    path = issue_worktree(repository, issue)
+    nothing = {"implementer": None, "start": None}
     try:
-        return issue_owner(repository, issue)
+        if registered_worktree(repository, path) is None:
+            return nothing
+        record = linked_record(repository, path)
+        owner = (read_implementation(repository, record)
+                 if entry_remains(record) else {})
     except (MagiSquadError, OSError):
-        return None
+        return nothing
+    name = named_owner(repository, owner)
+    account = repository.configuration.implementer.forge_account
+    for comment in comments:
+        if comment.id != owner.get("start_comment"):
+            continue
+        said = read_start(comment, account)
+        if said is not None and said["implementer"] == name:
+            return {"implementer": name, "start": {
+                "id": comment.id, "author": comment.author,
+                "created_at": comment.created_at, **said,
+                "branch": owner["branch"], "worktree": owner["path"],
+                "pr": owner["pr"],
+            }}
+    return {"implementer": name, "start": None}
 
 
 def owned_issues(repository: Repository) -> list[OwnedIssue]:
@@ -173,9 +195,14 @@ def unfinished_issues(
     repository: Repository, name: str,
 ) -> list[UnfinishedIssue]:
     """The issues that an Implementer has started and not finished."""
+    return issues_of(owned_issues(repository), name)
+
+
+def issues_of(owned: list[OwnedIssue], name: str) -> list[UnfinishedIssue]:
+    """The issues of ``owned`` that one Implementer owns."""
     return [
         {key: entry[key] for key in ("issue", "pr", "worktree")}
-        for entry in owned_issues(repository) if entry["implementer"] == name
+        for entry in owned if entry["implementer"] == name
     ]
 
 
@@ -226,7 +253,8 @@ def running_caller(
 
 
 def own_name(repository: Repository) -> dict:
-    """``implementer name``: the caller's name, and what others left."""
+    """``implementer name``: the caller's name, its own unfinished issues,
+    and those that others left."""
     client = HerdrClient(repository.primary, repository=repository)
     # Read before the agents are listed: an Implementer that is launched and
     # takes an issue over in between is no owner that has gone.
@@ -236,6 +264,7 @@ def own_name(repository: Repository) -> dict:
         "implementer": agent.name,
         "session": session.name,
         "pane": agent.pane,
+        "own_unfinished": issues_of(owned, agent.name),
         "left_unfinished": left_unfinished(owned, client),
     }
 
@@ -315,19 +344,34 @@ def refuse_started(repository: Repository, issue: int, path: Path) -> None:
     raise MagiSquadError(message)
 
 
+@dataclass(frozen=True)
+class Assignment:
+    """What an agent passes on when it starts an issue for another
+    Implementer (§8.11, #249)."""
+
+    # ``approved`` or ``developer``, as the START line gives it.
+    merge: str
+    # The Developer's words, as start_text() gives them.
+    text: str
+    # The command that is running, for the errors that ask to repeat it.
+    command: str
+
+
 def start_issue(
     repository: Repository, forge: Forge, issue: int, branch: str,
     to: str | None, *, accept_unfinished: bool = False,
+    assignment: Assignment | None = None,
 ) -> dict:
     """Create the issue's worktree, branch, and ownership record.
 
     Nothing is created before every check has passed. The command creates
     the directory itself, because only one of two starts of the same issue
-    can: ``git worktree add`` alone lets both succeed.
+    can: ``git worktree add`` alone lets both succeed. With an
+    ``assignment`` it then tells the owner, and run again it finishes a
+    start whose owner was not told.
     """
-    name = chosen_name(
-        repository, to, HerdrClient(repository.primary, repository=repository)
-    )
+    client = HerdrClient(repository.primary, repository=repository)
+    name = chosen_name(repository, to, client)
     record = forge.issue(issue)
     if record["number"] != issue:
         raise MagiSquadError(
@@ -340,6 +384,24 @@ def start_issue(
         raise MagiSquadError(f"issue #{issue} is not open")
     # Before the branch: a repeated start names the worktree, not its branch.
     path = issue_worktree(repository, issue)
+    if assignment is not None:
+        earlier = assigned_record(repository, path, branch, name)
+        if earlier is not None:
+            return {
+                "issue": issue,
+                "implementer": name,
+                "branch": branch,
+                "worktree": str(path),
+                # Null: this run created nothing and asked for no blockers.
+                "base": None,
+                "accepted_unfinished": (
+                    other_unfinished(repository, name, issue)
+                    if accept_unfinished else []),
+                "blockers_shown": None,
+                "assignment": finish_start(
+                    repository, forge, issue, record["comments"], path,
+                    earlier, assignment, client),
+            }
     refuse_started(repository, issue, path)
     refuse_branch(repository, branch)
     blockers = forge.issue_dependencies(issue)["blocked_by"]
@@ -361,6 +423,8 @@ def start_issue(
             ) + "; --accept-unfinished starts another one, only on the"
             " Developer's explicit instruction"
         )
+    if assignment is not None:
+        client.require_ready(name)
     base_branch = repository.configuration.base_branch
     tracking = f"refs/remotes/origin/{base_branch}"
     git_output(
@@ -376,15 +440,17 @@ def start_issue(
         with ownership_lock(written):
             if entry_remains(written):
                 raise MagiSquadError("another command has written one")
-            write_implementation(written, new_implementation(
-                repository, path, branch, issue, name))
+            owner = new_implementation(repository, path, branch, issue, name)
+            if assignment is not None:
+                owner["start_comment"] = None
+            write_implementation(written, owner)
     except (MagiSquadError, OSError, ValueError) as error:
         raise RetainedError(
             f"issue #{issue} has started in {path}, but its ownership record"
             f" could not be written: {error}; run"
             f" {reassign_command(issue, name)} to write it"
         ) from None
-    return {
+    result = {
         "issue": issue,
         "implementer": name,
         "branch": branch,
@@ -393,6 +459,145 @@ def start_issue(
         "accepted_unfinished": unfinished,
         # False: the forge did not show which issues block this one.
         "blockers_shown": blockers is not None,
+    }
+    if assignment is not None:
+        result["assignment"] = hand_over(
+            repository, forge, issue, path, name, assignment, client)
+    return result
+
+
+def other_unfinished(
+    repository: Repository, name: str, issue: int,
+) -> list[UnfinishedIssue]:
+    """The unfinished issues of an Implementer without ``issue``."""
+    return [entry for entry in unfinished_issues(repository, name)
+            if entry["issue"] != issue]
+
+
+def assigned_record(
+    repository: Repository, path: Path, branch: str, name: str,
+) -> dict | None:
+    """The record that an earlier run of the same assignment left, or null.
+
+    ``issue start`` without an assignment writes no ``start_comment``, and
+    ``issue reassign`` removes it, so neither can be finished as one. Once
+    the issue has a pull request, its owner has begun.
+    """
+    if registered_worktree(repository, path) is None:
+        return None
+    try:
+        owner = read_implementation(
+            repository, linked_record(repository, path))
+    except (MagiSquadError, OSError):
+        return None
+    same = (owner.get("implementer"), owner["branch"], owner["pr"]) == (
+        name, branch, None)
+    return owner if same and "start_comment" in owner else None
+
+
+def finish_start(
+    repository: Repository, forge: Forge, issue: int,
+    comments: tuple[Evidence, ...], path: Path, owner: dict,
+    assignment: Assignment, client: HerdrClient,
+) -> dict:
+    """Run the same assignment again: post and note only what is missing,
+    and send the line, but never ``/clear``, because the Implementer may
+    have begun already."""
+    name = owner["implementer"]
+    noted = owner["start_comment"]
+    account = repository.configuration.implementer.forge_account
+    wanted = {"implementer": name, "merge": assignment.merge,
+              "text": assignment.text}
+    # With no comment in the record, an earlier run may have posted one
+    # without learning the forge's answer.
+    same = [comment.id for comment in comments
+            if noted in (None, comment.id)
+            and read_start(comment, account) == wanted]
+    if noted is not None and not same:
+        raise MagiSquadError(
+            f"issue #{issue} has started for {name!r} already, and its START"
+            f" comment {noted} does not hold the same words and the same"
+            " --merge; nothing was changed"
+        )
+    try:
+        client.require_ready(name)
+    except MagiSquadError as error:
+        message = f"issue #{issue} has started for {name!r} already; {error}"
+        raise (GateError(message) if isinstance(error, GateError)
+               else MagiSquadError(message)) from None
+    return hand_over(
+        repository, forge, issue, path, name, assignment, client,
+        comment=max(same, default=None), again=True,
+    )
+
+
+class OwnerChangedError(RetainedError):
+    """Another command gave the issue away while its START was posted."""
+
+
+def note_start(
+    repository: Repository, issue: int, path: Path, name: str, comment: int,
+) -> None:
+    """Write into the ownership record which ``START`` counts (§5.2)."""
+    record = linked_record(repository, path)
+    with ownership_lock(record):
+        owner = read_implementation(repository, record)
+        if owner.get("implementer") != name or "start_comment" not in owner:
+            raise OwnerChangedError(
+                f"issue #{issue} has started, but it has another owner now:"
+                " another command gave it to"
+                f" {named_owner(repository, owner)!r} meanwhile, so the"
+                f" posted START comment {comment} does not count"
+            )
+        if owner["start_comment"] is None:
+            write_implementation(record, {**owner, "start_comment": comment})
+        elif owner["start_comment"] != comment:
+            raise MagiSquadError(
+                "another run has recorded the START comment"
+                f" {owner['start_comment']} meanwhile"
+            )
+
+
+def hand_over(
+    repository: Repository, forge: Forge, issue: int, path: Path, name: str,
+    assignment: Assignment, client: HerdrClient, *,
+    comment: int | None = None, again: bool = False,
+) -> dict:
+    """Post the ``START``, name it in the record, and tell the Implementer
+    (§8.11, #249). ``comment`` is a ``START`` that is there already.
+
+    The issue has started when this begins, so a step that fails leaves the
+    worktree, and the same command finishes the start.
+    """
+    posted = comment is None
+    cleared = False
+    try:
+        if comment is None:
+            line = render_line(
+                "start", implementer=name, merge=assignment.merge)
+            comment = forge.comment(
+                issue, f"{line}\n\n{assignment.text}").id
+        note_start(repository, issue, path, name, comment)
+        client.require_ready(name, again=True)
+        # An Implementer that works on another issue keeps its conversation.
+        if not again and not other_unfinished(repository, name, issue):
+            client.prompt(name, FRESH_SESSION)
+            cleared = True
+        client.prompt(name, start_line(
+            repository.configuration.implementer.kind, issue))
+    except OwnerChangedError:
+        raise
+    except (MagiSquadError, OSError, ValueError) as error:
+        raise RetainedError(
+            f"issue #{issue} has started for {name!r} in {path}, but the"
+            f" start is not finished: {error}; the same command run again"
+            f" finishes it: {assignment.command}"
+        ) from None
+    return {
+        "merge": assignment.merge,
+        "comment": comment,
+        "posted": posted,
+        "cleared": cleared,
     }
 
 
@@ -517,6 +722,10 @@ def reassign_issue(
             previous = owner.get("implementer")
             changed = previous != name
             owner = {**owner, "schema_version": 2, "implementer": name}
+            if changed:
+                # A START counts only for the Implementer it was written
+                # for, also when the issue comes back to it (#249).
+                owner.pop("start_comment", None)
         else:
             owner = new_implementation(
                 repository, path, worktree.branch.removeprefix("refs/heads/"),
@@ -533,8 +742,5 @@ def reassign_issue(
         "changed": changed,
         "pr": owner["pr"],
         "worktree": str(path),
-        "other_unfinished": [
-            entry for entry in unfinished_issues(repository, name)
-            if entry["issue"] != issue
-        ],
+        "other_unfinished": other_unfinished(repository, name, issue),
     }
