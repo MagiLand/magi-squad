@@ -399,6 +399,14 @@ def visible(text: str) -> str:
     )
 
 
+def shown(text: str) -> str:
+    """A name for one line of text: no control character, no line break,
+    and the bytes of a path that is not UTF-8 as escapes."""
+    text = text.encode("utf-8", "surrogateescape").decode(
+        "utf-8", "backslashreplace")
+    return visible(text).replace("\n", "\\x0a").replace("\t", "\\x09")
+
+
 # Path segments that ``forge get`` refuses, compared after percent-decoding
 # and without regard to case, although reading them changes nothing:
 # Actions secrets and variables, webhooks, and deploy keys; a segment that

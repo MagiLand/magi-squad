@@ -130,6 +130,18 @@ class LocalCIConfiguration:
 
 
 @dataclass(frozen=True)
+class FinalRunConfiguration:
+    """The run of a script after the approval (spec §9, #273)."""
+
+    # A path from the top of the repository.
+    script: str
+    # Patterns of the kind review_before_merge_paths holds: the files whose
+    # change needs no run, and the exceptions to them; None: absent.
+    skip_paths: tuple[str, ...] | None = None
+    skip_exceptions: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
 class Configuration:
     schema_version: int
     forge: ForgeConfiguration
@@ -156,6 +168,9 @@ class Configuration:
     # Whether pull requests are expected to have checks (spec §9, #272);
     # None: field absent, which means ``expected``.
     pr_checks: str | None = None
+    # The run that ``pr merge`` requires after the approval (#273); None:
+    # field absent, and then no such run is needed.
+    final_run: FinalRunConfiguration | None = None
 
     @property
     def extension_step(self) -> int:
@@ -195,7 +210,7 @@ class Configuration:
                 "developer_accounts", "identity_mode", "approver_accounts",
                 "pr_hold_label", "review_before_merge_paths",
                 "review_start", "local_ci", "review_extension_step",
-                "automatic_review_extensions", "pr_checks",
+                "automatic_review_extensions", "pr_checks", "final_run",
             },
             path="configuration",
         )
@@ -355,6 +370,8 @@ class Configuration:
             step,
             automatic,
             checks,
+            validate_final_run(data["final_run"]) if "final_run" in data
+            else None,
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -370,12 +387,15 @@ class Configuration:
         for field in (
             "pr_hold_label", "review_before_merge_paths", "review_start",
             "local_ci", "review_extension_step",
-            "automatic_review_extensions", "pr_checks",
+            "automatic_review_extensions", "pr_checks", "final_run",
         ):
             if value[field] is None:
                 del value[field]
         if self.local_ci is not None and self.local_ci.excluded_paths is None:
             del value["local_ci"]["excluded_paths"]
+        for field in ("skip_paths", "skip_exceptions"):
+            if self.final_run and getattr(self.final_run, field) is None:
+                del value["final_run"][field]
         return value
 
     def account(self, role: str) -> str:
@@ -423,18 +443,41 @@ def validate_local_ci(value: object) -> LocalCIConfiguration:
     )
     minutes = validate_minimum(
         data["wait_minutes"], "local_ci.wait_minutes", 1)
-    script = V.require_string(data["script"], "local_ci.script")
-    if script.startswith(("/", "./")) or ".." in script.split("/"):
-        raise ConfigurationError(
-            "local_ci.script must be a path from the top of the repository,"
-            " which does not begin with / or ./ and has no .. part"
-        )
+    script = validate_script(data["script"], "local_ci.script")
     label = "local_ci.excluded_paths"
     return LocalCIConfiguration(
         minutes, script,
         validate_path_patterns(data["excluded_paths"], label)
         if "excluded_paths" in data else None,
     )
+
+
+def validate_final_run(value: object) -> FinalRunConfiguration:
+    """The object ``final_run`` (spec §9, #273)."""
+    data = V.require_object(value, "final_run")
+    patterns = ("skip_paths", "skip_exceptions")
+    V.check_fields(
+        data, required={"script"}, optional=set(patterns), path="final_run",
+    )
+    if "skip_exceptions" in data and "skip_paths" not in data:
+        raise ConfigurationError(
+            "final_run.skip_exceptions needs final_run.skip_paths")
+    return FinalRunConfiguration(
+        validate_script(data["script"], "final_run.script"),
+        *(validate_path_patterns(data[field], f"final_run.{field}")
+          if field in data else None for field in patterns),
+    )
+
+
+def validate_script(value: object, label: str) -> str:
+    """The path of a script that runs on a checkout of the change."""
+    script = V.require_string(value, label)
+    if script.startswith(("/", "./")) or ".." in script.split("/"):
+        raise ConfigurationError(
+            f"{label} must be a path from the top of the repository,"
+            " which does not begin with / or ./ and has no .. part"
+        )
+    return script
 
 
 def validate_label_name(value: object, label: str) -> str:

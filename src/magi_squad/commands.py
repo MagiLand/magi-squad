@@ -22,7 +22,10 @@ from .anchors import (
     changed_line_count,
     changed_lines,
     commentable_lines,
+    files_of_script,
+    group_pathspecs,
     path_check,
+    path_diff,
     validate_anchor,
 )
 from .conventions import (
@@ -30,6 +33,7 @@ from .conventions import (
     DECISION_RECORD,
     DEFERRED_LINE,
     FALLBACK,
+    FINAL_RUN_PERMISSION,
     GENERAL_KINDS,
     MERGE_INSTRUCTION,
     MERGE_WITHDRAWAL,
@@ -43,6 +47,7 @@ from .conventions import (
     copied_task,
     count_entries,
     derive,
+    final_run_blockers,
     first_line,
     headings,
     is_note,
@@ -91,10 +96,12 @@ from .forge import (
     positive,
     repository_path,
     requested_state,
+    shown,
     visible,
 )
 from .initialization import (
     FETCHED_HISTORY,
+    FinalRunConfiguration,
     MagiSquadError,
     GateError,
     Repository,
@@ -299,6 +306,54 @@ def updated_from(
     return first, second
 
 
+def final_run_reason(
+    root: Path, config: FinalRunConfiguration, base: str, head: str,
+    passes: list[str],
+) -> str | None:
+    """Why the reviewed commit ``head`` needs a final run, or None when it
+    needs none (§7.9, #273).
+
+    ``base`` is the review's base, and ``passes`` are the commits at which
+    the configured script passed, the latest first. Every answer is about the
+    commits as fetched, and a question that Git cannot answer leaves the run
+    needed; it never raises.
+    """
+    def changed(first: str, patterns: tuple[str, ...] = ()) -> set[str]:
+        return set(path_diff(
+            root, first, head, "--name-only",
+            group_pathspecs(patterns, "top,glob"), fetched=True,
+        ).split("\0")[:-1])
+
+    def not_exempt(first: str) -> set[str]:
+        # Without a pattern, Git would name every file.
+        exempt = changed(first, config.skip_paths) if config.skip_paths else (
+            set())
+        if exempt and config.skip_exceptions:
+            exempt -= changed(first, config.skip_exceptions)
+        return changed(first) - exempt
+
+    try:
+        if files_of_script(changed(base), config.script):
+            return "the pull request changes the script of the final run"
+        left = not_exempt(base)
+        if not left:
+            return None
+        # A commit that is missing here is no ancestor for Git.
+        earlier = next((commit for commit in passes if commit != head
+                        and is_ancestor(root, commit, head)), None)
+        if earlier is not None:
+            left = not_exempt(earlier)
+            if not left:
+                return None
+    except MagiSquadError as error:
+        return ("the changed files could not be compared: "
+                + " ".join(str(error).split()))
+    names = sorted(map(shown, left))
+    since = "" if earlier is None else f" since the pass at {earlier}"
+    more = f" and {len(names) - 1} more" if len(names) > 1 else ""
+    return f"no skip pattern covers {names[0]}{more}, changed{since}"
+
+
 def state_for(
     repository: Repository,
     snapshot: Snapshot,
@@ -363,6 +418,9 @@ def state_for(
         reviewer_live=live,
         updates=lambda reviewed: base_updates(
             repository, reviewed, pr.head, tip),
+        run_reason=lambda first, reviewed, passes: final_run_reason(
+            repository.root, repository.configuration.final_run, first,
+            reviewed, passes),
     )
     return {**state, "paths": workflow_paths(repository, pr=pr.number)}
 
@@ -2229,12 +2287,12 @@ def refuse_ci_exception(
     pr_checks: str | None,
 ) -> None:
     """Refuse a permission for another head, or for an entry that does not
-    block the merge now (§7.6, #272)."""
+    block the merge now (§7.6, #272, #273)."""
     current = state["target"]["head"]
     if head != current:
         raise GateError(f"--head is not the pull request's head {current}")
     extra = count_entries(entries) - count_entries(
-        ci_blockers(state, ci, pr_checks))
+        [*ci_blockers(state, ci, pr_checks), *final_run_blockers(state)])
     if extra:
         raise GateError(
             "these CI entries do not block the merge at this moment: "
@@ -2245,6 +2303,30 @@ def refuse_ci_exception(
                 )])
                 for key in extra
             )
+        )
+
+
+def refuse_final_run_permission(state: dict, head: str) -> None:
+    """Refuse a permission for another run when no failure asks for one, and
+    no start without a result has the Developer's words to record (§7.6)."""
+    current, run = state["target"]["head"], state["final_run"]
+    if head != current:
+        raise GateError(f"--head is not the pull request's head {current}")
+    if run is None:
+        raise GateError("the configuration has no final_run")
+    if not run["needed"]:
+        raise GateError(
+            "no final run is needed at this head" if run["needed"] is False
+            else "the head is not approved, so no final run is needed yet")
+    if run["result"] == "passed":
+        raise GateError("the final run has passed already")
+    if not state["final_run_permitted"]["unanswered_start"] and (
+            run["result"] is None or run["another_run_allowed"]):
+        raise GateError(
+            "a newer permission allows another final run already"
+            if run["another_run_allowed"] else
+            "no final run has failed, and none has started without a result"
+            " since the latest permission"
         )
 
 
@@ -2284,11 +2366,13 @@ def post_decision(
             "decision body must not open with a Decision record line; use"
             " --kind and --recommendation"
         )
-    if any((option is not None) != (kind == "ci-exception")
-           for option in (head, ci_exception)):
+    if (
+        (head is not None) != (kind in ("ci-exception", "final-run"))
+        or (ci_exception is not None) != (kind == "ci-exception")
+    ):
         raise MagiSquadError(
-            "--kind ci-exception requires --head and --ci-exception, and no"
-            " other decision takes them"
+            "--kind ci-exception requires --head and --ci-exception, --kind"
+            " final-run requires --head, and no other decision takes them"
         )
     if merge_instruction is not None:
         if kind is not None or recommendation is not None:
@@ -2334,6 +2418,9 @@ def post_decision(
                 ) from None
             entries = ci_entries(value)
             body = render_ci_exception(head, entries) + "\n\n" + body
+        if kind == "final-run":
+            body = (FINAL_RUN_PERMISSION + json.dumps({"head": head})
+                    + "\n\n" + body)
         body = render_record(kind, recommendation) + "\n\n" + body
     snapshot = forge.snapshot(number, with_checks=kind == "ci-exception")
     if task is not None:
@@ -2348,6 +2435,8 @@ def post_decision(
             state, head, entries, head_ci(forge, snapshot, state),
             repository.configuration.pr_checks,
         )
+    if kind == "final-run":
+        refuse_final_run_permission(state, head)
     latest = state["decisions"][-1] if state["decisions"] else None
     # A repeated amendment repairs its mirror without a second decision or
     # budget effect.

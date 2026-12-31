@@ -635,6 +635,8 @@ class ReviewPostContract:
             "checks_passed")
         # #236 added another, null without its configuration object.
         expected["outputs"]["status --pr"]["local_ci"] = shape(None)
+        # So did #273.
+        expected["outputs"]["status --pr"]["final_run"] = shape(None)
         # #128 added the owner.
         expected["outputs"]["status --pr"]["implementer"] = shape(
             "implementer")

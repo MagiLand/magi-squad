@@ -339,6 +339,34 @@ and waits for the checks on the forge. Keep three things in mind:
   must print no secret. The full log stays on your machine until the merge.
 - A forge that requires passing checks still refuses the merge.
 
+If a suite should also run once after the approval, for example on your own
+operating system, commit an executable script for it and add `final_run` to
+`.agent-squad/config.json` by hand, again after every machine that uses this
+file has the new CLI:
+
+```json
+"final_run": {
+  "script": "scripts/final-run",
+  "skip_paths": ["**/*.md"],
+  "skip_exceptions": ["src/**", "tests/**"]
+}
+```
+
+After an approval and passed checks, the Implementer runs the script with
+`pr final-run` on a clean copy of the approved commit, without asking you.
+The start and the result go into comments on the pull request, without any of
+the script's output. `pr merge` then refuses until this *final run* has passed.
+No run is needed when every changed file matches `skip_paths` and none of them
+matches `skip_exceptions`, or when only such files changed since a run passed at
+an earlier commit. Without `skip_paths` every pull request needs one, and so
+does one that changes the script itself. The result still counts after a moved
+base was merged into the approved commit. After a failure that the change did
+not cause, you decide: one more run, or the merge without a pass. An interrupted
+run is repeated without asking you, and the report of the approval names it. As
+with `local_ci`, the script runs with your access, and only the four token
+variables are removed. Before you go back to an older CLI, remove `final_run`
+from the configuration.
+
 ## Upgrade from Agent Squad
 
 Magi Squad was called Agent Squad up to `v0.10.0`. An installed `agent-squad`
@@ -474,7 +502,10 @@ records that.
    report approval and wait for you. While checks at that head are still
    pending, it reports “approved, checks still pending” at once, and “ready to
    merge” only after they pass, such a local pass stands in for them, or you
-   allowed the merge without them. Only your merge instruction after seeing a
+   allowed the merge without them. Where `final_run` is set and a final run is
+   needed, it starts that run then and reports “approved, final run under way”;
+   “ready to merge” and the merge wait until it has passed or you allowed the
+   merge without it. Only your merge instruction after seeing a
    hold releases it. The report of an approval and the final report list the
    small harms that a revert would not undo, each as `low` or `medium`.
 
@@ -537,11 +568,12 @@ there is no polling of the receiving agent. The Reviewer posts on the configured
 before notifying the Implementer, so a missing notification loses no review.
 The CLI reads CI results on both forges, and `pr merge` waits for them, but it
 does not orchestrate CI or certify that the checks a repository expects ran; the
-two exceptions are `pr rerun`, which runs the failed jobs at a commit again, and
-`pr local-ci`, which runs your own check script on your machine. `status`
+three exceptions are `pr rerun`, which runs the failed jobs at a commit again,
+`pr local-ci`, which runs your own check script on your machine, and
+`pr final-run`, which runs a script of yours there after the approval. `status`
 reports them under `ci` for the current head, and `pr checks` prints the same
 result and can wait for pending checks. `merge_blockers` in `status` lists what
-keeps `pr merge` from merging now, the checks included. With `--merge-commit`,
+keeps `pr merge` from merging now, the checks and the final run included. With `--merge-commit`,
 `pr checks` reads a merged PR's merge commit instead, which is how the
 Implementer reads the run that a merge started on the base branch. With
 `--failed-logs`, each failed check also carries the last lines of its Actions
@@ -680,13 +712,15 @@ define the exact grammar. In summary:
   extensions, plus standing merge instructions and withdrawals. Every other
   decision names its kind (`task-approval`, `task-amendment`, `continuation`,
   `budget`, `hold-release`, `answer`, `closing-pass` for a closing pass after a
-  budget stop, `ci-exception` for a merge that you allow although named checks
-  have not passed, or `finding` for a decision on a finding) and whether you
+  budget stop, `ci-exception` for a merge that you allow although named checks or
+  the final run have not passed, `final-run` for one more final run after a
+  failure, or `finding` for a decision on a finding) and whether you
   followed the agent's recommendation (`followed`, `changed`, `none`); the CLI
   writes both into a `Decision record` line and `status` reports them.
   `STOPPED` halts automatic review until a later authorized continuation;
   standing merge instructions and withdrawals, `task-approval`, `hold-release`,
-  `ci-exception`, and a decision on a finding cannot provide that continuation.
+  `ci-exception`, `final-run`, and a decision on a finding cannot provide that
+  continuation.
   A new commit or Task amendment invalidates the earlier approval. The one
   exception is a base update, a commit that only merges the moved base branch
   (see [Merge and cleanup](#merge-and-cleanup)).
@@ -695,6 +729,10 @@ define the exact grammar. In summary:
   it counts only from the Implementer's account. It is not a decision of yours:
   it lifts no stop and answers no question. `status` lists each one under
   `extensions`.
+- `AGENT_SQUAD/0.5.0 FINAL_RUN head=<full-sha> result=<started|passed|failed>`
+  records the start or the result of a final run, with the script's path below
+  it. `pr final-run` writes it, and it counts only from the Implementer's
+  account. `status` reports what follows from these comments under `final_run`.
 
 Forge writes require `--as implementer` or `--as reviewer`, subject to the
 command's role. GitHub tokens are selected only for the child process; Forgejo tokens are
@@ -754,7 +792,7 @@ The flag is unsupported on GitHub. Never discard a person's work implicitly.
 | 1 | Validation, Git, forge, or Herdr failure; also a PR without an owner, an owner that does not run, an Implementer whose own name cannot be found, or a check of `implementer launch` that fails | Read the error and recheck state before retrying. When the owner has exited, say “Continue issue #N” to any Implementer. A PR has no owner when no ownership record or more than one names it: inspect the worktrees that the error lists. |
 | 2 | Command usage error | Correct the arguments. |
 | 3 | Resources retained or a partial step needs attention, such as an issue worktree without its ownership record, an ownership record that is not valid, or an issue that was started for another Implementer without reaching it | Inspect the reported paths/pane; preserve them until resolved. For a start that did not reach the other Implementer, run the same command again; when the message says that the Implementer is not ready for input, wait until it is `idle` or `done` first; when it says that the issue has another owner, or names `issue reassign`, do not run it again. Until a missing ownership record is written, the issue belongs to the bare prefix; `issue reassign` writes it, and leaves one that is not valid alone. |
-| 4 | Protocol gate refused the action, `issue start` refused a blocked issue, an Implementer that owns an unfinished one, or a start for an Implementer that is not ready for input, `issue reassign` without `--to` refused because the owner has not exited or the record changed meanwhile, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, finish the unfinished issue or accept it with `--accept-unfinished`, or wait until the other Implementer is `idle` or `done`; for `issue reassign`, go on with the owner that the error names, or have the issue moved with `--to`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason. |
+| 4 | Protocol gate refused the action, `issue start` refused a blocked issue, an Implementer that owns an unfinished one, or a start for an Implementer that is not ready for input, `issue reassign` without `--to` refused because the owner has not exited or the record changed meanwhile, `pr rerun` refused a rerun, `budget extend` refused an extension, or `pr local-ci` refused a local run or posted no result because the head moved or the PR was closed, or `pr final-run` refused a final run | Address the stated decision, budget, disposition, or approval gate; for `issue start`, close the blocking issue or remove the dependency on the forge, finish the unfinished issue or accept it with `--accept-unfinished`, or wait until the other Implementer is `idle` or `done`; for `issue reassign`, go on with the owner that the error names, or have the issue moved with `--to`; for `pr rerun`, an error that begins `not yet:` means wait and run it again, and any other names why no rerun may be sent; for `budget extend`, the error names each reason, and `status` gives the next action; for `pr local-ci`, `not yet:` means that no check has waited long enough, and any other error names each reason; for `pr final-run`, the error names each reason, such as a check that has not passed or a failed run that you have not answered yet. |
 
 ## Command reference
 
@@ -774,6 +812,7 @@ shipped command path.
 | `pr head`, `pr reviews`, `pr checks`, `status` | Read exact revision identities, reviews, CI results at the PR head or a merged PR's merge commit, and derived workflow state. |
 | `pr rerun` | Run the failed CI jobs at a PR's head or a merged PR's merge commit again, at most three times per unit at one commit and only after the waits after a failed attempt; Implementer only. |
 | `pr local-ci` | Run the repository's own check script (`local_ci`) on a clean checkout of a PR's exact head, once a check has waited long enough for a runner, and post the result as a comment; `--check` only says whether a run is possible and why not; Implementer only. |
+| `pr final-run` | Run the repository's own script (`final_run`) on a clean copy of the approved commit, after the approval and once nothing but a hold or a moved base stands in the way, and post the start and the result as comments; Implementer only. |
 | `forge get` | Read one path below the configured repository's API root as forge evidence, as the named role, printing JSON or text with control characters made visible or writing the answer's bytes to a file inside `scratch_root`. |
 | `pr merge`, `pr cleanup` | Merge an approved revision and verify integration and owned cleanup; finish a merge that `pr merge` started but could not complete, or one the forge made without `pr merge`. |
 | `review-worktree create`, `review-worktree remove` | Manage the detached checkout for one exact revision. `review-worktree remove` asks no Herdr session and deletes the checkout also while a Reviewer works in it. |
@@ -807,9 +846,10 @@ exactly its content, the new head is a *base update*. Merge drivers,
 attributes, and settings change nothing about that: a merge that only
 `merge=union` makes clean is none, and one where `-merge` forced a resolution
 by hand can be one. Your release of a hold and the approval count for it too,
-no review is used, and only the checks at the new head still have to pass. This
-holds as often as the base moves. Two changes that merge cleanly but contradict
-each other are then merged unless a check finds it. `status` shows in
+no review is used, and only the checks at the new head still have to pass, and a
+final run if one is needed and has not passed yet. This holds as often as the
+base moves. Two changes that merge cleanly but contradict each other are then
+merged unless a check finds it. `status` shows in
 `approval` which commit was reviewed, the base updates since then, and why an
 approval did not carry over. It never does with `"pr_checks": "none"`, or with
 a Git older than 2.38. Any other new head is reviewed. When the review budget
@@ -830,7 +870,10 @@ that names the commit and each entry you allowed, and then passes
 `--accept-ci-exception`. Another check that fails later still refuses the merge,
 and so does a new commit; your standing instruction is never such a permission.
 Where `local_ci` is set, `--accept-local-ci` uses an accepted local pass for
-checks that no runner has taken. No flag relaxes other checks. A merge that you
+checks that no runner has taken. Where `final_run` is set, the command also
+refuses while a final run is needed and has not passed. A `ci-exception` that
+names it allows the merge anyway, also after a further base update, until
+another final run gives a result. No flag relaxes other checks. A merge that you
 make on the forge itself is not held back: for that, make the checks required
 there.
 

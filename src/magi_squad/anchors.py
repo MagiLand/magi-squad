@@ -5,9 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 import re
 import subprocess
+import unicodedata
 
 from .forge import Anchor
-from .initialization import MagiSquadError, local_git_environment
+from .initialization import (
+    FETCHED_HISTORY, MagiSquadError, local_git_environment,
+)
 
 # How Git draws a difference, fixed for an outcome's measures so that the
 # same two commits give the same counts whatever diff.algorithm,
@@ -78,19 +81,23 @@ def pathspec_environment() -> dict[str, str]:
 
 def path_diff(
     root: Path, base: str, head: str, form: str, specs: tuple[str, ...] = (),
+    *, fetched: bool = False,
 ) -> str:
     """``git diff`` of the two commits as the path check runs it, in
     ``form`` (``--name-only`` or ``--raw``), limited to ``specs``.
 
-    Paths that are not UTF-8 keep their bytes as escapes, so a caller can
-    give them back to Git or to the file system. A Git failure raises.
+    With ``fetched`` it compares the commits as they were fetched, whatever
+    the local repository replaces them by. Paths that are not UTF-8 keep
+    their bytes as escapes, so a caller can give them back to Git or to the
+    file system. A Git failure raises.
     """
     try:
         result = subprocess.run(
             ["git", "diff", *PATH_CHECK_OPTIONS, form, base, head, "--",
              *specs],
             cwd=root, shell=False, capture_output=True, timeout=45,
-            env=pathspec_environment(),
+            env={**pathspec_environment(),
+                 **(FETCHED_HISTORY if fetched else {})},
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise MagiSquadError(f"git diff failed: {error}") from None
@@ -105,6 +112,26 @@ def path_diff(
 def group_pathspecs(group: tuple[str, ...], magic: str = BUILTIN_MAGIC
                     ) -> tuple[str, ...]:
     return tuple(f":({magic}){pattern}" for pattern in group)
+
+
+def folded(path: str) -> str:
+    """``path`` as a file system that ignores case and Unicode composition
+    compares it."""
+    return unicodedata.normalize(
+        "NFD", unicodedata.normalize("NFD", path).casefold()
+    )
+
+
+def files_of_script(names: set[str], script: str) -> set[str]:
+    """Those of ``names`` whose change can change what ``script`` runs.
+
+    On a file system that ignores case, a file whose path differs from the
+    script's only in case would run in its place, and so would a symbolic
+    link in place of one of its directories.
+    """
+    parts = script.split("/")
+    paths = {folded("/".join(parts[:end])) for end in range(1, len(parts) + 1)}
+    return {name for name in names if folded(name) in paths}
 
 
 def raw_records(output: str) -> list[tuple[str, str, str]]:

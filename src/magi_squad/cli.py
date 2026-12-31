@@ -163,7 +163,7 @@ def parser() -> argparse.ArgumentParser:
     pr = command(
         "pr",
         ("head", "reviews", "checks", "rerun", "create", "report", "merge",
-         "cleanup", "local-ci"),
+         "cleanup", "local-ci", "final-run"),
     )
     for name in ("head", "reviews", "checks"):
         common(pr[name])
@@ -175,6 +175,7 @@ def parser() -> argparse.ArgumentParser:
     pr["rerun"].add_argument("--merge-commit", action="store_true")
     common(pr["local-ci"], role="implementer", mutation=True)
     pr["local-ci"].add_argument("--check", action="store_true")
+    common(pr["final-run"], role="implementer", mutation=True)
     common(pr["create"], role="implementer", number="issue", mutation=True)
     pr["create"].add_argument("--task")
     pr["create"].add_argument("--report", required=True)
@@ -301,7 +302,7 @@ def execute(
         return events.report(os.environ, None, args.since, args.until)
     if environment is None and (
         args.group, getattr(args, "command", None)
-    ) == ("pr", "local-ci"):
+    ) in (("pr", "local-ci"), ("pr", "final-run")):
         from .local_ci import plain_git
 
         # Loading the repository already runs Git, in a checkout of the
@@ -543,6 +544,10 @@ def execute(
         return pr_local_ci(
             repository, forge, args.pr, environment, check=args.check,
         )
+    if key == ("pr", "final-run"):
+        from .final_run import pr_final_run
+
+        return pr_final_run(repository, forge, args.pr, environment)
     if key == ("pr", "checks"):
         # Only the PR record and its checks: no fetch and no Herdr read.
         return commands.pr_checks(
@@ -572,10 +577,12 @@ def execute(
     # Reported beside the derived state; of its fields only merge_blockers
     # depends on ci (§7.9).
     ci = commands.head_ci(forge, snapshot, state)
+    blockers = merge_blockers(state, ci, repository.configuration.pr_checks)
+    # The flag of the final run's entry says what this one is for (#273).
+    del state["final_run_permitted"]
     return {
         **state,
-        "merge_blockers": merge_blockers(
-            state, ci, repository.configuration.pr_checks),
+        "merge_blockers": blockers,
         "ci": ci, "implementer": reported_pr_owner(repository, args.pr),
     }
 
@@ -887,10 +894,11 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                 f"{run['id']} now at attempt {run['attempt']}"
                 for run in result["reruns"]
             ) + ".")
-        elif (args.group, getattr(args, "command", None)) == (
-            "pr", "local-ci",
+        elif (args.group, getattr(args, "command", None)) in (
+            ("pr", "local-ci"), ("pr", "final-run"),
         ):
-            if args.check:
+            local = args.command == "local-ci"
+            if local and args.check:
                 print(f"A local CI run at {result['head']} is "
                       + ("possible." if result["eligible"]
                          else "not possible:"))
@@ -898,7 +906,8 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                     print(f"- {reason['kind']}:"
                           f" {one_line(reason['message'])}")
             else:
-                print(f"Local CI {result['result']} at {result['head']}:"
+                print(f"{'Local CI' if local else 'Final run'}"
+                      f" {result['result']} at {result['head']}:"
                       f" comment {result['comment']['id']}, log"
                       f" {one_line(result['log']['path'])}")
                 if result["checkout_left"] is not None:
@@ -952,8 +961,8 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
     except (MagiSquadError, OSError, ValueError) as error:
         text = str(error)
         if (args.group, getattr(args, "command", None)) in (
-            ("pr", "rerun"), ("pr", "local-ci"), ("issue", "start"),
-            ("pr", "merge"), ("decision", "post"),
+            ("pr", "rerun"), ("pr", "local-ci"), ("pr", "final-run"),
+            ("issue", "start"), ("pr", "merge"), ("decision", "post"),
         ):
             # Any error of these commands may carry forge text: show its
             # control characters, whatever the kind of error (REV-5 of

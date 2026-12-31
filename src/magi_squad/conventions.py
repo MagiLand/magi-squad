@@ -31,10 +31,10 @@ DECISION_RECORD = "Decision record"
 # The --kind values of a general decision.
 GENERAL_KINDS = (
     "task-approval", "task-amendment", "continuation", "budget",
-    "hold-release", "answer", "closing-pass", "ci-exception",
+    "hold-release", "answer", "closing-pass", "ci-exception", "final-run",
 )
 # Records, like standing instructions: they lift no gate (§7.6).
-RECORD_KINDS = ("task-approval", "hold-release", "ci-exception")
+RECORD_KINDS = ("task-approval", "hold-release", "ci-exception", "final-run")
 RECOMMENDATIONS = ("followed", "changed", "none")
 RECORD_LINE = re.compile(
     rf"{DECISION_RECORD}: kind=(?P<kind>finding|"
@@ -46,20 +46,27 @@ RECORD_LINE = re.compile(
 # The line under the record line of a ``ci-exception`` (§7.6, #272): a JSON
 # object with the head and the CI entries that the Developer allowed.
 CI_EXCEPTION = "CI exception: "
+# The line under a ``FINAL_RUN`` line, a JSON object with the script that ran,
+# and the line under the record line of a ``final-run`` decision, one with the
+# head at which the Developer allowed another run (§7.1, §7.6, #273).
+FINAL_RUN = "Final run: "
+FINAL_RUN_PERMISSION = "Final run permission: "
 # The two lines that ``review post`` writes first in ``## Evidence`` (§7.3,
 # #272): the names of the checks that must pass before the merge, as a JSON
 # list, and whether the Reviewer accepts a local CI run.
 REQUIRED_CHECKS = "Required before merge:"
 LOCAL_CI = "Local CI:"
 LOCAL_CI_ANSWERS = ("accepted, ", "not accepted, ")
-# The entries of ``merge_blockers`` that come from the checks (§7.10), with
-# the fields that tell two entries of a kind apart.
+# The entries of ``merge_blockers`` that a ``ci-exception`` can cover (§7.10),
+# with the fields that tell two entries of a kind apart: those that come from
+# the checks, and that of the final run (#273).
 CI_ENTRY_FIELDS = {
     "ci_check": ("name", "result"),
     "ci_run": ("id",),
     "ci_unavailable": (),
     "ci_none": (),
     "required_check": ("name", "result"),
+    "final_run": ("result",),
 }
 # The line under a deferred finding's finding line (#197): body text that
 # review post composes from a --threads entry's ``deferred`` field, not a
@@ -109,6 +116,11 @@ PATTERNS = {
     "local_ci": re.compile(
         rf"{re.escape(TAG)} LOCAL_CI head=(?P<head>{SHA})"
         r" result=(?P<result>passed|failed)"
+    ),
+    # The start or the result of a final run at one head (§7.1, #273).
+    "final_run": re.compile(
+        rf"{re.escape(TAG)} FINAL_RUN head=(?P<head>{SHA})"
+        r" result=(?P<result>started|passed|failed)"
     ),
     # An automatic extension of the review budget (§7.1, #241).
     "extension": re.compile(
@@ -180,9 +192,9 @@ def render_line(kind: str, **fields: object) -> str:
             line += f' budget={fields["budget"]}'
     elif kind == "stop":
         line = f'{TAG} STOPPED head={fields["head"]} reason={fields["reason"]}'
-    elif kind == "local_ci":
+    elif kind in ("local_ci", "final_run"):
         line = (
-            f'{TAG} LOCAL_CI head={fields["head"]}'
+            f'{TAG} {kind.upper()} head={fields["head"]}'
             f' result={fields["result"]}'
         )
     elif kind == "extension":
@@ -609,7 +621,31 @@ def decision_record(
             read_ci_exception(prose)
         except MagiSquadError as error:
             return "unknown", "unknown", str(error)
+    if match["kind"] == "final-run":
+        try:
+            read_second_line(prose, FINAL_RUN_PERMISSION, "head")
+        except MagiSquadError as error:
+            return "unknown", "unknown", str(error)
     return match["kind"], match["recommendation"], None
+
+
+def read_second_line(body: str, start: str, field: str) -> str:
+    """The value of the JSON object with the one string ``field`` that
+    follows ``start`` in the next line of ``body`` that has text (#273)."""
+    line = first_line(body.partition("\n")[2].lstrip("\r\n"))
+    try:
+        if not line.startswith(start):
+            raise MagiSquadError("it does not follow the first line")
+        value = decode_json(line.removeprefix(start))
+        if not isinstance(value, dict) or set(value) != {field} or (
+                not isinstance(value[field], str)):
+            raise MagiSquadError(f"it needs exactly the string {field}")
+        if field == "head" and re.fullmatch(SHA, value[field]) is None:
+            raise MagiSquadError("head is no full commit SHA")
+        return value[field]
+    except (MagiSquadError, ValueError, RecursionError) as error:
+        raise MagiSquadError(
+            f"malformed line {start.rstrip(': ')!r}: {error}") from None
 
 
 def ci_entry(value: object) -> dict:
@@ -629,9 +665,9 @@ def ci_entry(value: object) -> dict:
         raise MagiSquadError(
             f"a CI entry of kind {kind} has no {' or '.join(sorted(extra))}"
         )
-    results = (
-        ("failed", "pending") if kind == "ci_check" else ("skipped", None)
-    )
+    results = {
+        "ci_check": ("failed", "pending"), "final_run": ("failed", None),
+    }.get(kind, ("skipped", None))
     if (
         "name" in fields and not isinstance(value["name"], str)
         or "result" in fields and value["result"] not in results
@@ -1024,12 +1060,15 @@ def derive(
     updates: (
         Callable[[str], tuple[list[dict[str, str]], str | None]] | None
     ) = None,
+    run_reason: Callable[[str, str, list[str]], str | None] | None = None,
 ) -> dict:
     """Reconstruct all §7.9 facts without reading or writing protocol files.
 
     ``updates`` finds the base updates from a reviewed commit to the head, or
     why there are none (§7.10, #250). Without it, an approval counts only at
-    the commit that was reviewed.
+    the commit that was reviewed. ``run_reason`` says why the reviewed commit
+    needs a final run, given its base and the commits with a pass, the latest
+    first (§7.9, #273). Without it, every reviewed commit needs one.
     """
     pr = snapshot.pr
     diagnostics = []
@@ -1070,6 +1109,7 @@ def derive(
             # The Implementer identity alone, whatever developer_accounts
             # says: each line reports what its command did (#236, #241).
             "local_ci": {implementer},
+            "final_run": {implementer},
             "extension": {implementer},
         }
         if (
@@ -1089,9 +1129,11 @@ def derive(
     extensions = []
     local_result = None
     ci_exception = None
+    runs = []
     for comment in sorted(snapshot.conversation, key=order):
         parsed = tagged(
-            comment, {"decision", "stop", "local_ci", "extension"}
+            comment,
+            {"decision", "stop", "local_ci", "final_run", "extension"},
         )
         if parsed and parsed.kind == "local_ci":
             # No gate, next action, approval condition, or budget reads it
@@ -1102,6 +1144,17 @@ def derive(
                     "created_at": comment.created_at,
                     "result": parsed.fields["result"],
                 }
+        elif parsed and parsed.kind == "final_run":
+            # Like a local CI result, only merge_blockers reads it (#273).
+            try:
+                script = read_second_line(comment.body, FINAL_RUN, "script")
+            except MagiSquadError as error:
+                diagnostic("malformed", comment, str(error))
+                continue
+            runs.append({
+                "id": comment.id, "created_at": comment.created_at,
+                "script": script, **parsed.fields,
+            })
         elif parsed and parsed.kind == "extension":
             # No decision: it lifts no stop, settles no question, and leaves
             # a standing merge instruction and a closing pass alone (#241).
@@ -1652,6 +1705,22 @@ def derive(
             "Reviewer for the current head is live; no current review exists"
         ],
     }[action]
+    final_run, permitted = None, None
+    if config.final_run is not None:
+        script = config.final_run.script
+        reason = None
+        if approved:
+            reason = (
+                "nothing compared the changed files" if run_reason is None
+                else run_reason(latest["base"], latest["head"], [
+                    r["head"] for r in reversed(runs)
+                    if r["result"] == "passed" and r["script"] == script])
+            )
+        final_run, permitted = final_run_state(
+            script, reason, runs, decisions,
+            [latest["head"], *(update["head"] for update in carried)]
+            if approved else None,
+        )
     acted = bool(
         latest
         and (
@@ -1696,6 +1765,8 @@ def derive(
             "script": config.local_ci.script,
             "result": local_result,
         },
+        "final_run": final_run,
+        "final_run_permitted": permitted,
         "task_body_stale": task_stale,
         "reviews": reviews,
         "current_review_unacted": (
@@ -1735,6 +1806,90 @@ def derive(
     }
 
 
+def final_run_state(
+    script: str, reason: str | None, runs: list[dict], decisions: list[dict],
+    chain: list[str] | None,
+) -> tuple[dict, dict]:
+    """``final_run`` of ``status`` (§7.9, #273), and what the permissions for
+    it amount to, which only the tool's own decisions read.
+
+    ``chain`` holds the reviewed commit and its base updates, oldest first;
+    None while the head is not approved. Only what names one of them counts.
+    """
+    state = {
+        "script": script, "needed": None, "reason": None, "result": None,
+        "record": None, "without_result": [], "another_run_allowed": False,
+    }
+    permitted = {"merge": False, "unanswered_start": False}
+    if chain is None:
+        return state, permitted
+
+    def shown(run: dict) -> dict:
+        return {key: run[key] for key in ("id", "created_at", "head")}
+
+    decided = ended = start = None
+    for run in runs:
+        if run["head"] not in chain:
+            continue
+        if run["result"] == "started":
+            if start:
+                state["without_result"].append(shown(start))
+            start = run
+            continue
+        start, ended = None, run
+        # A pass of another script is none, but a failure stays one.
+        if run["result"] == "failed" or run["script"] == script:
+            decided = run
+    if start:
+        state["without_result"].append(shown(start))
+    state.update(needed=reason is not None, reason=reason)
+    if decided:
+        state.update(result=decided["result"], record=shown(decided))
+
+    # A permission ends with the next result, of whatever script. Only the
+    # latest ``ci-exception`` counts, and only the latest ``final-run``
+    # decision can be newer than anything that an earlier one is newer than.
+    exception = permission = None
+    for decision in decisions:
+        prose = decision["body"].partition("\n")[2].lstrip("\r\n")
+        if decision["kind"] == "ci-exception":
+            found = read_ci_exception(prose)
+            if found["head"] in chain:
+                exception = {**decision, "blockers": found["blockers"]}
+        elif decision["kind"] == "final-run" and read_second_line(
+                prose, FINAL_RUN_PERMISSION, "head") in chain:
+            permission = decision
+    state["another_run_allowed"] = (
+        state["result"] == "failed" and newer(permission, ended))
+    permitted["merge"] = newer(exception, ended) and {
+        "kind": "final_run", "result": state["result"],
+    } in exception["blockers"]
+    permitted["unanswered_start"] = newer(start, permission)
+    return state, permitted
+
+
+def final_run_blockers(state: dict) -> list[dict]:
+    """The entry of a final run that is needed and has not passed."""
+    run = state["final_run"]
+    if not run or not run["needed"] or run["result"] == "passed":
+        return []
+    if run["result"] == "failed":
+        message = (
+            f'the final run failed at {run["record"]["head"]} (comment'
+            f' {run["record"]["id"]})'
+        )
+    else:
+        message = (
+            f'no final run has passed for {state["target"]["head"]}; starts'
+            f' without a result: {len(run["without_result"])}'
+        )
+    return [{
+        "kind": "final_run", "result": run["result"], "message": message,
+        "flag": ("--accept-ci-exception"
+                 if state["final_run_permitted"]["merge"] else None),
+    }]
+
+
 def merge_blockers(
     state: dict, ci: dict, pr_checks: str | None,
 ) -> list[dict]:
@@ -1743,7 +1898,10 @@ def merge_blockers(
     ``status`` shows the list and ``pr merge`` decides by it. ``flag`` is the
     option with which ``pr merge`` goes past an entry at this moment.
     """
-    return [*review_blockers(state), *ci_blockers(state, ci, pr_checks)]
+    return [
+        *review_blockers(state), *ci_blockers(state, ci, pr_checks),
+        *final_run_blockers(state),
+    ]
 
 
 def hold_in_one_line(hold: dict) -> str:

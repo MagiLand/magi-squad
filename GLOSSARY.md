@@ -48,12 +48,16 @@ A review that may begin while the head's checks are still pending, by the reposi
 _Avoid_: parallel review, optimistic review
 
 **Base update**:
-A head that only merges the moved base branch into an approved head, or into another base update of it, without a conflict in Git's text merge. The approval counts there too, without a new review, and the merge waits for the CI checks at the new head.
+A head that only merges the moved base branch into an approved head, or into another base update of it, without a conflict in Git's text merge. The approval counts there too, without a new review, and the merge waits for the CI checks at the new head and, where one is needed and has not passed yet, for a final run.
 _Avoid_: rebase, sync, branch refresh
 
 **Local CI run**:
-A run of the repository's own check script on the Developer's machine, at the exact head of a pull request, which may stand in for checks that no runner has taken.
+A run of the repository's own check script on the Developer's machine, at the exact head of a pull request, which may stand in for checks that no runner has taken. It is not a final run.
 _Avoid_: local tests, CI bypass
+
+**Final run**:
+A run of the script that the repository names for it, on the Developer's machine and on a clean copy of the approved head, after the approval and before the merge. The merge waits until it has passed, unless none is needed or the Developer allowed the merge without it.
+_Avoid_: local CI run, post-approval test, smoke test
 
 **Reach**:
 The functions, loops, or steps that a limit in an acceptance criterion binds, and what may still happen outside them.

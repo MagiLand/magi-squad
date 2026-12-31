@@ -1,0 +1,11 @@
+#!/bin/sh
+# The final run after an approval (AGENTS.md): the full suite, on macOS.
+# CI runs it on Linux.
+set -eu
+if [ "$(uname -s)" != Darwin ]; then
+  echo "scripts/final-run runs on macOS only" >&2
+  exit 1
+fi
+cd -- "$(dirname -- "$0")/.."
+make venv
+make test JOBS=6
