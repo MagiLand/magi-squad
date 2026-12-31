@@ -67,7 +67,7 @@ class SkillTests(unittest.TestCase):
         self,
     ) -> None:
         first = install()
-        self.assertEqual(len(first["steps"]), 4)
+        self.assertEqual(len(first["steps"]), 6)
         for name in SKILL_NAMES:
             target = self.home / ".agents/skills" / name / "SKILL.md"
             link = self.home / ".claude/skills" / name
@@ -93,7 +93,7 @@ class SkillTests(unittest.TestCase):
                 install(codex=True)
                 self.assertFalse((Path(temporary) / ".claude").exists())
                 self.assertEqual(
-                    len(install(codex=True, claude=True)["steps"]), 4)
+                    len(install(codex=True, claude=True)["steps"]), 6)
 
     def test_conflict_preflight_preserves_every_destination_until_forced(
         self,
@@ -5033,8 +5033,8 @@ class RenameTests(unittest.TestCase):
                 self.assertIn(name, layout)
 
 
-# #254, #249: the first five paragraphs of section 1 of the Implementer
-# skill, word for word as the two Tasks give them.
+# #254, #249, #243: the first seven paragraphs of section 1 of the
+# Implementer skill.
 NAME_PARAGRAPHS = (
     "First find out your own name: run `magi-squad implementer name --json` "
     "before anything else in a session, and take `implementer` from its "
@@ -5094,6 +5094,17 @@ NAME_PARAGRAPHS = (
     "that pull request as on “check the PR” (section 5). When the same line "
     "comes again, go on with what you have begun. What the Developer tells "
     "you in this conversation counts before `start`.",
+    "The words in `start` may name a group of issues, such as a milestone, "
+    "from which the Coordinator chose this one; a sentence after the quote "
+    "says so, and that sentence is not the Developer's. The Developer's "
+    "words then count for this issue as if they named it, for the same two "
+    "things. When they do not cover this issue, for example because it "
+    "belongs to another milestone, say so, change nothing, and wait.",
+    "When `coordinator` in `issue view --json` or `status --json` is not "
+    "`null`, send the line of section 10 directly before each message after "
+    "which you wait for the Developer, and directly before the final report "
+    "after a merge. This holds wherever this skill tells you to ask, or to "
+    "report and wait.",
     "Run `issue reassign` with `--to <name>`, which moves an issue even while "
     "its owner runs, only on the Developer's explicit instruction. When a "
     "command's error names `issue reassign`, or says that a pull request has "
@@ -5116,7 +5127,7 @@ class OwnerSkillTests(unittest.TestCase):
                 self.assertIn(part, text)
 
     def test_section_1_begins_with_the_name_and_the_owner(self) -> None:
-        # Those of #254, with the fourth one from #249.
+        # Those of #254, the fourth from #249, the two after it from #243.
         text = section(
             self.implementer, "## 1. Read the issue as the Task ",
             " Run `magi-squad issue view --issue <N> --json`;")
@@ -5295,9 +5306,11 @@ class LaunchSkillTests(unittest.TestCase):
                 "issue whose owner is gone (§5.2, #254) |",
             )),
             ("### 3.5 ", "### 3.6 ", (
-                "the tool starts only two kinds of agent: the fresh Reviewer "
-                "for each review pass (§8.3), and an Implementer when the "
-                "Developer runs `implementer launch` (§8.2, #254).",
+                "the tool starts only three kinds of agent: the fresh "
+                "Reviewer for each review pass (§8.3), an Implementer when "
+                "the Developer runs `implementer launch` (§8.2, #254), and "
+                "the Coordinator when the Developer runs `coordinator "
+                "launch` (§8.12, #243).",
             )),
             ("### 4.1 ", "### 4.2 ", (
                 "The Developer types `magi-squad implementer launch` in a "
@@ -5340,8 +5353,9 @@ class LaunchSkillTests(unittest.TestCase):
             ("### 5.1 ", "### 5.2 ", (
                 "Every `magi-squad` command MAY run from any worktree of the "
                 "repository, including a review worktree, except "
-                "`implementer launch`, which runs only in the primary "
-                "checkout, where an Implementer starts (§§3.3 and 4.1, #254);",
+                "`implementer launch` and `coordinator launch`, which run "
+                "only in the primary checkout, where these agents start "
+                "(§§3.3 and 4.1, #254, #243);",
             )),
             ("### 5.2 ", "### 5.3 ", (
                 "It holds no name and belongs to the bare prefix (§3.4, "
@@ -5371,11 +5385,12 @@ class LaunchSkillTests(unittest.TestCase):
                 "record or none: in a worktree without a record it writes "
                 "one for the bare prefix, and it does not check whether that "
                 "owner runs.",
-                "**Who is calling (#254).** Four commands find out who calls "
-                "them: `implementer launch`, `implementer name`, and `issue "
-                "start` and `issue reassign` without `--to` (§8.2). No other "
-                "command does, so an Implementer compares the owner with its "
-                "own name itself (§12.2 rules 1 and 5).",
+                "**Who is calling (#254).** Five commands find out who calls "
+                "them: `implementer launch`, `coordinator launch` (#243), "
+                "`implementer name`, and `issue start` and `issue reassign` "
+                "without `--to` (§8.2). No other command does, so an "
+                "Implementer compares the owner with its own name itself "
+                "(§12.2 rules 1 and 5).",
                 "**Takeover (#254).** The owner of an issue is *gone* when "
                 "no live agent of any running Herdr session has the owner's "
                 "name and works in this repository (§8.2). An agent of that "
@@ -5414,9 +5429,10 @@ class LaunchSkillTests(unittest.TestCase):
                 "record is not valid (#254); `status` does not fail for that.",
             )),
             ("### 8.2 ", "### 8.3 ", (
-                "Only `implementer launch` acts on inherited variables, "
-                "`HERDR_SOCKET_PATH` and `HERDR_PANE_ID`, and only after it "
-                "has proved that the pane is its own (below); the fallback "
+                "Only `implementer launch` and `coordinator launch` (#243) "
+                "act on inherited variables, `HERDR_SOCKET_PATH` and "
+                "`HERDR_PANE_ID`, and only after they have proved that the "
+                "pane is their own (below); the fallback "
                 "of `doctor` is described in §10.3.",
                 "2. examines only the running sessions, and lists the agents "
                 "of each one once, with `herdr agent list`;",
@@ -5538,12 +5554,14 @@ class LaunchSkillTests(unittest.TestCase):
             )),
             ("### 10.1 ", "### 10.2 ", (
                 "`implementer launch` and `implementer name` take no `--as`: "
-                "they never reach the forge. Which Implementer calls is a "
-                "separate question, which only four commands ask (§5.2, "
+                "they never reach the forge. The same holds for `coordinator "
+                "launch` and `coordinator notify` (#243). Which agent calls "
+                "is a separate question, which only five commands ask (§5.2, "
                 "#254).",
-                "a check of `implementer launch` that fails, §8.2, #254; the "
-                "exit code of that launch covers its checks and not the "
-                "start of the agent);",
+                "a check of `implementer launch` or `coordinator launch` "
+                "that fails, §8.2, §8.12, #254, #243; the exit code of these "
+                "launches covers their checks and not the start of the "
+                "agent);",
                 "`issue reassign` without `--to` refused because the owner "
                 "is not gone or because the record changed meanwhile (§5.2, "
                 "#254),",
@@ -5603,7 +5621,8 @@ class LaunchSkillTests(unittest.TestCase):
             ("### 10.3 ", "### 10.4 ", (
                 "The Herdr rows run against the resolved session, except the "
                 "rows `Implementer identity`, which come from the listings "
-                "of all running sessions (§8.2, #254).",
+                "of all running sessions (§8.2, #254), and the row "
+                "`Coordinator` (#243), which comes from the same listings.",
                 "The live Implementer check, the row `Implementer identity`, "
                 "passes once for each Implementer that runs (§8.2), and "
                 "names it and its session, in the order bare prefix, then "
@@ -5695,7 +5714,8 @@ class LaunchSkillTests(unittest.TestCase):
                 "request as on “check the PR”. When the same line comes "
                 "again, it goes on with what it has begun. What the "
                 "Developer tells it in its own conversation counts before "
-                "`start`. It runs `issue reassign` with `--to <name>`, which "
+                "`start`.",
+                "It runs `issue reassign` with `--to <name>`, which "
                 "moves an issue even while its owner runs, only on the "
                 "Developer's explicit instruction; when an error names "
                 "`issue reassign`, or says that a pull request has no owner, "

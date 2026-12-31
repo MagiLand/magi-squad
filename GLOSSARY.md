@@ -1,7 +1,8 @@
 # Magi Squad
 
 Magi Squad carries an issue from implementation through review to merge with
-two agents, an Implementer and a Reviewer, under the Developer's authority.
+two agents, an Implementer and a Reviewer, under the Developer's authority. An
+optional third one, the Coordinator, assigns issues to the Implementers.
 
 ## Language
 
@@ -32,8 +33,12 @@ An Implementer becomes the owner of a started issue whose owner is gone, which m
 _Avoid_: reassignment (which can also move an issue whose owner still runs), handoff
 
 **Assignment**:
-One agent starts an issue for an Implementer that the Developer named. The Developer's words go into a comment on the issue, the `START` comment, and the assigned Implementer becomes the owner and begins the issue on one line in its pane.
+One agent starts an issue for an Implementer that the Developer named, or that the Coordinator chose. The Developer's words go into a comment on the issue, the `START` comment, and the assigned Implementer becomes the owner and begins the issue on one line in its pane.
 _Avoid_: delegation, dispatch, reassignment (which changes the owner of a started issue)
+
+**Coordinator**:
+The optional agent that starts ready issues, from the work that the Developer named, for free Implementers. It passes on the Developer's words and has no authority of its own: it reviews, decides, and merges nothing.
+_Avoid_: manager, planner, scheduler, orchestrator
 
 **Inbox**:
 What the unfinished issues of an Implementer wait for: the Implementer itself, the Reviewer, or the Developer. Magi Squad derives it each time from the ownership records, the pull requests, and Herdr, and stores nothing. It only points to an issue and is no loop state.

@@ -85,7 +85,7 @@ Each event has exactly these keys, in this order:
 | `tool_version` | the package version, such as `0.7.0` |
 | `project` | 16 lowercase hexadecimal characters identifying the configured repository (below); `null` when the run read no configuration |
 | `forge` | `github` or `forgejo` from the configuration the run read; `null` when it read none |
-| `group` | the command group, one of `init`, `doctor`, `issue`, `inbox`, `implementer`, `skill`, `pr`, `review`, `thread`, `decision`, `budget`, `stop`, `forge`, `status`, `review-worktree`, `reviewer`, `handoff`, `events`; `null` for a usage error whose first argument is not one of them |
+| `group` | the command group, one of `init`, `doctor`, `issue`, `inbox`, `implementer`, `coordinator`, `skill`, `pr`, `review`, `thread`, `decision`, `budget`, `stop`, `forge`, `status`, `review-worktree`, `reviewer`, `handoff`, `events`; `null` for a usage error whose first argument is not one of them |
 | `command` | the subcommand within `group` as the CLI defines it, such as `merge` for `pr merge`; `null` for `init`, `doctor`, `inbox`, and `status`, which have none, and for a usage error whose second argument is not one |
 | `role` | the value given to `--as`, `implementer` or `reviewer`; `null` when `--as` was not given. The role a read command derives by default is not recorded |
 | `pr` | the number given to `--pr`, or `null` |
@@ -563,7 +563,7 @@ attach a pass to its Reviewer launch ([Report](#report)).
 is the one command that reads the store
 ([#198](https://github.com/MagiLand/magi-squad/issues/198)). It prints
 review-loop figures: one row per recorded pull request and one set of totals.
-It takes no `--as`, `--pr`, or `--issue`. Neither skill runs it: the
+It takes no `--as`, `--pr`, or `--issue`. No skill runs it: the
 Developer does, or an agent the Developer asks. Its figures describe how the
 tool is used; they are neither loop state nor forge evidence, and nothing in
 the loop reads them.

@@ -181,9 +181,10 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "Implementers (#249).",
             )),
             ("### 3.4 ", "### 3.5 ", (
-                "| Assignment | One agent starts an issue for an Implementer "
-                "that the Developer named, with `issue start --to <name> "
-                "--merge <value> --body <file>`.",
+                "| Assignment | One agent starts an issue for an "
+                "Implementer, which the Developer named or the Coordinator "
+                "chose, with `issue start --to <name> --merge <value> "
+                "--body <file>`.",
                 "| Inbox | What the unfinished issues of an Implementer wait "
                 "for,",
             )),
@@ -253,8 +254,9 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "#249).",
             )),
             ("### 8.2 ", "### 8.3 ", (
-                "The exceptions are the calls of #254 and of `inbox` (#249) "
-                "that §3.3 names,",
+                "The exceptions are the calls of #254, of `inbox` (#249), "
+                "and of the two `coordinator` commands (#243) that §3.3 "
+                "names,",
                 "`doctor --live-reviewer`, and an assignment (§8.11, #249) "
                 "fail when no session or more than one matches,",
             )),
@@ -452,15 +454,15 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "without reaching it |",
                 "or a start for an Implementer that is not ready for input,",
                 "| `inbox` | Show what the unfinished issues of each "
-                "Implementer wait for, and which Implementer is free. Reads "
-                "only. |",
+                "Implementer wait for, and which Implementer is free;",
             )),
             ("GLOSSARY.md", (
                 "**Assignment**: One agent starts an issue for an "
-                "Implementer that the Developer named. The Developer's words "
-                "go into a comment on the issue, the `START` comment, and "
-                "the assigned Implementer becomes the owner and begins the "
-                "issue on one line in its pane.",
+                "Implementer that the Developer named, or that the "
+                "Coordinator chose. The Developer's words go into a comment "
+                "on the issue, the `START` comment, and the assigned "
+                "Implementer becomes the owner and begins the issue on one "
+                "line in its pane.",
                 "**Inbox**: What the unfinished issues of an Implementer "
                 "wait for: the Implementer itself, the Reviewer, or the "
                 "Developer. Magi Squad derives it each time from the "
