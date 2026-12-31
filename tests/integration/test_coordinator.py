@@ -1,6 +1,7 @@
 """The Coordinator: its launch, the line to it, the wait of ``inbox``, its
 row in ``doctor``, and an assignment from its pane (#243)."""
 
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,9 @@ import unittest
 from unittest.mock import patch
 
 from magi_squad import inbox
-from magi_squad.initialization import NAME_WORDS
+from magi_squad.initialization import (
+    NAME_WORDS, load_initialized_repository,
+)
 
 from tests._support import FakeClock
 from tests.forge_support import ForgeFixture, ForgejoFixture
@@ -585,6 +588,31 @@ class WaitFreeTests(CoordinatorFixture, unittest.TestCase):
                 self.assertEqual(self.states(result),
                                  {ALFA: ("working", False)})
                 self.assertEqual(result["unread_sessions"], [])
+
+    def test_every_program_of_the_wait_has_its_limit(self) -> None:
+        """Also with an ownership record, which the wait reads as a file."""
+        self.f.herdr_settings(implementers=[self.agent(ALFA, status="idle")])
+        self.start(1, "--to", ALFA, "--merge", "approved", "--body",
+                   self.f.write("words.md", "> Merge it."))
+        self.running(ALFA, BRAVO)
+        real, clock, calls = subprocess.run, FakeClock(), []
+
+        def run(command: list, *args: object, **options: object):
+            calls.append((Path(command[0]).name, *command[1:3],
+                          options["timeout"]))
+            return real(command, *args, **options)
+
+        with contextlib.chdir(self.f.repo), patch.dict(
+                os.environ, self.f.env, clear=True):
+            repository = load_initialized_repository(self.f.repo)
+            with patch.object(inbox, "time", clock), patch.object(
+                    subprocess, "run", run):
+                inbox.wait_free(repository, 3)
+        self.assertEqual(clock.now, 3)
+        self.assertEqual(calls, [
+            (*program, left) for left in (3, 1) for program in (
+                ("git", "worktree", "list"), ("herdr", "session", "list"),
+                ("herdr", "agent", "list"))])
 
     def test_a_time_that_no_clock_holds(self) -> None:
         self.f.herdr_settings(
