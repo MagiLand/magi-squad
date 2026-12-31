@@ -89,6 +89,8 @@ class CoordinatorSkillTests(unittest.TestCase):
             "After a line with `event=merged`, run `magi-squad inbox "
             "--wait-free 120 --json` instead, and give the shell command a "
             "time limit that is longer than the wait,",
+            "When `unread_sessions` is not empty, read the inbox once more; "
+            "when it still is not, say so in your report,",
             "Read the issues of the named work with `issue list`, and with "
             "`issue view` each one that may be next.",
             "Assign the next issue (section 4) to each Implementer whose "
@@ -117,7 +119,10 @@ class CoordinatorSkillTests(unittest.TestCase):
             "this instruction, or that has a comment with `agent_start: "
             "true` in `issue view`, until the Developer says so for that "
             "issue.",
-            "You do not check who is assigned to an issue on the forge.",
+            "When the Developer asks for an issue that cannot start, do not "
+            "start it, and say why. When no Implementer is free, say so, and "
+            "assign the issue later. You do not check who is assigned to an "
+            "issue on the forge.",
         )
 
     def test_5_assignment(self) -> None:
@@ -151,7 +156,9 @@ class CoordinatorSkillTests(unittest.TestCase):
             "- each pull request that was merged since your last report.",
             "- what runs;",
             "- who waits for the Developer, on which issue, and in which "
-            "pane.",
+            "pane. After a line with `event=waiting` this is the Implementer "
+            "that sent it, also when the inbox shows the issue as waiting "
+            "for its Implementer. The Developer answers in that pane;",
             "- each named issue that cannot start, with the reason.",
             "When nothing changed, one sentence is enough.",
             "When `check_pane` of an issue is `true`, name its Implementer "
@@ -175,7 +182,9 @@ class CoordinatorSkillTests(unittest.TestCase):
             "Never write code, change an issue, run `issue reassign`, launch "
             "a Reviewer, carry review results, post a `DECISION`, release a "
             "hold, merge, or answer for the Developer.",
-            "The Developer answers a question in the Implementer's pane.",
+            "The only thing that you write to the forge is the `START` "
+            "comment that `issue start` posts. The Developer answers a "
+            "question in the Implementer's pane.",
         )
 
     def test_11_sandbox_and_forge_failures(self) -> None:
@@ -284,7 +293,11 @@ class CoordinatorDocumentTests(unittest.TestCase):
                      "it only assigns issues that are ready, within the work "
                      "that the Developer named.",)),
             ("4.7", ("It has none of its own. It passes on the Developer's "
-                     "words,",
+                     "words, which it quotes in the `START` comment of each "
+                     "issue that it starts, so one instruction can cover "
+                     "many issues: a pull request without a merge hold can "
+                     "then reach `main` without the Developer being asked "
+                     "about that issue, and a held one still waits.",
                      "It gives no Implementer a second unfinished issue "
                      "unless the Developer says so for that issue.",
                      "`/resume` in that pane opens the conversation again.",
@@ -314,11 +327,26 @@ class CoordinatorDocumentTests(unittest.TestCase):
                       "invokes it and names the work,",)),
             ("12.2", ("**A group of issues (#243).** The words in `start` "
                       "may name a group of issues,",
-                      "**The line `waiting` (#243).**",
+                      "**The line `waiting` (#243).** When `coordinator` in "
+                      "`issue view --json` or `status --json` is not null, "
+                      "the Implementer runs `coordinator notify --event "
+                      "waiting` directly before each message after which it "
+                      "waits for the Developer, under this rule and every "
+                      "other one; without an issue or without its own name "
+                      "it sends none. When `sent` is false or the command "
+                      "fails, it says so in that message, goes on, and does "
+                      "not try again. The one exception is the single "
+                      "request for permission of rule 11, when a sandbox "
+                      "blocks the command, also when only `reason` shows "
+                      "that. It sends the Coordinator nothing else, does not "
+                      "wait for it, and does not read its pane, and nothing "
+                      "that the Coordinator writes is a Developer decision.",
                       "run `coordinator notify --event merged` directly "
                       "before the final report,")),
             ("13.2", ("`magi-squad coordinator notify` (#243),",)),
-            ("18.2", ("that a ready issue is started:",)),
+            ("18.2", ("that a ready issue is started: the Coordinator "
+                      "assigns issues only when a line or a message reaches "
+                      "it, and a line can be lost (§14, #243);",)),
             ("18.3", ("**An agent instead of a scheduler (#243).**",)),
         ):
             for part in parts:
@@ -328,7 +356,8 @@ class CoordinatorDocumentTests(unittest.TestCase):
             ("\n## 14. ", "| Line to the Coordinator not sent, or lost "
                           "(#243) |"),
             ("\n## 19. ", "Assigning ready issues within the work that the "
-                          "Developer named is in scope:"),
+                          "Developer named is in scope: the optional "
+                          "Coordinator does it (§4.7, #243)."),
         ):
             with self.subTest(section=start):
                 self.assertIn(part, section(self.spec, start, "\n## "))
@@ -379,7 +408,7 @@ class CoordinatorDocumentTests(unittest.TestCase):
             ("docs/agents/issue-tracker.md", (
                 "A ticket is ready when all blockers are closed and it has "
                 "no assignee. The Coordinator (specification §4.7) does not "
-                "check assignees,",
+                "check assignees.",
             )),
         ):
             text = flat((PROJECT_ROOT / path).read_text())
