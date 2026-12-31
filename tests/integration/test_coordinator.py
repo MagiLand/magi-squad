@@ -550,6 +550,42 @@ class WaitFreeTests(CoordinatorFixture, unittest.TestCase):
                 self.assertEqual(self.states(result),
                                  {ALFA: ("working", False)})
 
+    def test_the_list_of_the_worktrees_shares_the_time(self) -> None:
+        """Git runs in the wait too (REV-13 of #285). A list that hangs ends
+        with the time, and one that fails ends the wait; the reading of the
+        inbox that follows is as always."""
+        self.running(ALFA)
+        real = subprocess.run
+        for name, hangs, waited in (("hangs", True, 3), ("fails", False, 0)):
+            calls = []
+
+            def git(command: list, *args: object, **options: object):
+                if command[:3] != ["git", "worktree", "list"]:
+                    return real(command, *args, **options)
+                # The first two find the repository, before the wait.
+                calls.append((clock.now, options["timeout"]))
+                if options["timeout"] < 45:
+                    if not hangs:
+                        return subprocess.CompletedProcess(
+                            command, 1, b"", b"fixture git failed")
+                    clock.now += options["timeout"]
+                    raise subprocess.TimeoutExpired(
+                        command, options["timeout"])
+                return real(command, *args, **options)
+
+            with self.subTest(name):
+                clock = FakeClock()
+                with patch.object(inbox, "time", clock), patch.object(
+                        subprocess, "run", git):
+                    result = self.here("inbox", "--wait-free", "3")
+                self.assertEqual(clock.now, waited)
+                during = [c for c in calls if c[1] < 45]
+                self.assertEqual(during, [(0, 3)])
+                self.assertEqual(calls[-1], (waited, 45))
+                self.assertEqual(self.states(result),
+                                 {ALFA: ("working", False)})
+                self.assertEqual(result["unread_sessions"], [])
+
     def test_a_time_that_no_clock_holds(self) -> None:
         self.f.herdr_settings(
             implementers=[self.agent(ALFA, status="idle")])
@@ -654,6 +690,15 @@ class ReportTests(CoordinatorFixture, unittest.TestCase):
                     ("pass", f"{NAME} in the Herdr session fixture")])
                 del self.f.env[name]
 
+        # Both roles have the kind whose integration is not current.
+        path = self.f.repo / ".agent-squad/config.json"
+        config = json.loads(path.read_text())
+        config["reviewer"]["kind"] = "codex"
+        path.write_text(json.dumps(config))
+        self.f.env["FAKE_HERDR_INTEGRATION"] = "outdated"
+        self.assertEqual(self.rows(1), [
+            ("pass", f"{NAME} in the Herdr session fixture")])
+
     def test_no_row_without_the_entry_or_without_herdr(self) -> None:
         self.f.herdr_settings(session_list_failure=True)
         self.assertEqual(self.rows(1), [])
@@ -724,55 +769,89 @@ class AssignmentContract(CoordinatorFixture):
                     self.assertEqual(
                         '"coordinator"' in plain.stdout, name is not None)
 
-    def merged_unseen(self, *options: str) -> tuple[list[int], str]:
-        """What section 6 of the skill relies on (REV-2 of #285): a pull
-        request is created and merged while no inbox is read. Its numbers
-        among the closing links, and the last line of its body."""
+    def deliver(self, number: int, *options: str) -> None:
+        """Create, approve, and merge the pull request ``number`` of the
+        started issue 4, which has a number that no pull request takes."""
         f = self.f
-        f.herdr_settings(implementers=[self.agent(ALFA, status="idle")])
-        self.start(1, "--to", ALFA, "--merge", "approved", "--body",
-                   f.write("words.md", "> Merge it."))
-        # In the fake the pull request takes the number of the issue, so the
-        # comments of the issue are read before it exists.
-        started = [c["created_at"] for c in f.cli(
-            "issue", "view", "--issue", "1", cwd=f.repo)["comments"]
-            if c["agent_start"]]
-        self.assertEqual(len(started), 1)
-        self.push(1)
-        f.worktree = self.root / "issue-1"
-        f.cli("pr", "create", "--as", "implementer", "--issue", "1",
-              *options, "--report", f.report)
-        f.review("approved")
-        f.decision(merge_instruction="record", body="")
-        f.cli("pr", "merge", "--as", "implementer", "--pr", "1", cwd=f.repo)
+        f.worktree = self.root / "issue-4"
+        (f.worktree / f"part-{number}.py").write_text("value = 1\n")
+        f.git("add", ".", cwd=f.worktree)
+        f.git("commit", "-qm", "test: add a part", cwd=f.worktree)
+        f.git("push", "-q", "origin", "HEAD", cwd=f.worktree)
+        self.assertEqual(f.cli(
+            "pr", "create", "--as", "implementer", "--issue", "4", *options,
+            "--report", f.report)["number"], number)
+        pr = ("--pr", str(number))
+        f.cli("review", "post", "--as", "reviewer", *pr,
+              "--head", f.git("rev-parse", "HEAD", cwd=f.worktree),
+              "--base", f.git("rev-parse", "HEAD^", cwd=f.worktree),
+              "--verdict", "approved", "--summary", f.summary,
+              "--verified-dispositions", f.verified,
+              "--threads", f.write("threads.json", "[]"))
+        f.cli("decision", "post", "--as", "implementer", *pr, "--finding",
+              "none", "--merge-instruction", "record", "--body",
+              f.write("merge.md", ""))
+        f.cli("pr", "merge", "--as", "implementer", *pr, cwd=f.repo)
         if not options:
             # The fake does not link a pull request by itself.
             model = f.read_model()
-            model["issues"]["1"]["linked_prs"] = ["1"]
+            model["issues"]["4"]["linked_prs"] = [str(number)]
             f.save_model(model)
 
+    def evidence(self) -> tuple[list[str], list[int]]:
+        """The times of the starts of issue 4 that a comment shows, and the
+        pull requests that the forge links to it. No inbox lists it."""
         def read(*command: str) -> dict:
-            return f.cli(*command, cwd=f.repo)
+            return self.f.cli(*command, cwd=self.f.repo)
 
         self.assertEqual(
             [e["issues"] for e in read("inbox")["implementers"]], [[]])
-        found = read("status", "--pr", "1")["pr"]
-        self.assertTrue(found["merged"])
-        self.assertLess(started[0], found["evidence"]["created_at"])
-        links = [
+        return [
+            c["created_at"]
+            for c in read("issue", "view", "--issue", "4")["comments"]
+            if c["agent_start"]
+        ], [
             link["number"]
             for issue in read("issue", "list", "--state", "closed")["issues"]
-            if issue["number"] == 1 for link in issue["closed_by"]]
-        return links, found["evidence"]["body"].splitlines()[-1]
+            if issue["number"] == 4 for link in issue["closed_by"]]
 
-    def test_a_merge_that_closed_the_issue_is_linked(self) -> None:
-        self.assertEqual(self.merged_unseen(), ([1], "Closes #1"))
+    def merged(self, number: int, last: str) -> str:
+        """When a merged pull request was created."""
+        found = self.f.cli(
+            "status", "--pr", str(number), cwd=self.f.repo)["pr"]
+        self.assertTrue(found["merged"])
+        self.assertEqual(found["evidence"]["body"].splitlines()[-1], last)
+        return found["evidence"]["created_at"]
 
-    def test_a_merge_of_a_part_is_linked_nowhere(self) -> None:
-        """``status`` still confirms the number that the Developer gives."""
+    def test_what_shows_the_merges_of_two_starts(self) -> None:
+        """What section 6 of the skill relies on (REV-2 of #285): the times
+        tell which start a pull request belongs to, and one that delivers a
+        part of the issue is linked nowhere."""
+        f = self.f
+        for number in (1, 2):
+            f.herdr_settings(implementers=[self.agent(ALFA, status="idle")])
+            self.start(4, "--to", ALFA, "--merge", "approved", "--body",
+                       f.write("words.md", f"> Do part {number}."),
+                       branch=f"part-{number}")
+            self.deliver(number, *(
+                ("--partial", "--task", f.task) if number == 1 else ()))
+            starts, links = self.evidence()
+            self.assertEqual(
+                (len(starts), links), (number, [2] if number == 2 else []))
+        first, second = starts
+        part, rest = self.merged(1, "Ref #4"), self.merged(2, "Closes #4")
         self.assertEqual(
-            self.merged_unseen("--partial", "--task", self.f.task),
-            ([], "Ref #1"))
+            [first, part, second, rest],
+            sorted({first, part, second, rest}))
+
+    def test_what_shows_the_merge_of_a_direct_start(self) -> None:
+        """No comment gives a time, so the link alone does not prove that the
+        pull request belongs to this start; ``status`` confirms the rest."""
+        self.called_by(ALFA, self.one())
+        self.start(4)
+        self.deliver(1)
+        self.assertEqual(self.evidence(), ([], [1]))
+        self.merged(1, "Closes #4")
 
 
 class GitHubTests(AssignmentContract, unittest.TestCase):

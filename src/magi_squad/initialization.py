@@ -652,14 +652,16 @@ class Worktree:
     branch: str | None
 
 
-def worktree_records(root: Path) -> list[dict[str, bytes]]:
+def worktree_records(
+    root: Path, timeout: float = 45,
+) -> list[dict[str, bytes]]:
     """What Git lists of each registered worktree, byte for byte: text mode
     would change a carriage return or an invalid byte in a path, and the
     path would then name another folder or none (#263)."""
     try:
         listing = subprocess.run(
             ["git", "worktree", "list", "--porcelain", "-z"],
-            cwd=root, shell=False, capture_output=True, timeout=45,
+            cwd=root, shell=False, capture_output=True, timeout=timeout,
         )
     except (OSError, subprocess.TimeoutExpired) as error:
         raise MagiSquadError(f"git worktree failed: {error}") from None
@@ -689,7 +691,9 @@ def resolved(path: Path) -> Path:
         return path
 
 
-def list_worktrees(root: Path) -> tuple[Worktree, ...]:
+def list_worktrees(
+    root: Path, timeout: float = 45,
+) -> tuple[Worktree, ...]:
     return tuple(
         Worktree(
             resolved(Path(os.fsdecode(record["worktree"]))),
@@ -697,7 +701,7 @@ def list_worktrees(root: Path) -> tuple[Worktree, ...]:
             record["branch"].decode("utf-8", "replace")
             if "branch" in record else None,
         )
-        for record in worktree_records(root)
+        for record in worktree_records(root, timeout)
     )
 
 

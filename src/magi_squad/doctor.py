@@ -11,7 +11,14 @@ from typing import Callable, Iterator
 
 from . import events
 from .forge import Forge, PullRequest, make_forge
-from .herdr import HerdrClient, HerdrError, HerdrSessionError, runs
+from .herdr import (
+    HerdrClient,
+    HerdrError,
+    HerdrInstallation,
+    HerdrIntegrationError,
+    HerdrSessionError,
+    runs,
+)
 from .initialization import (
     CoordinatorConfiguration,
     ImplementerConfiguration,
@@ -516,10 +523,12 @@ def diagnose(
     else:
         add("Implementer identity", "warn", "the Implementers were not"
             " checked, because a Herdr discovery failed")
-    # One role's discovery can fail for its own integration alone; when both
-    # fail, Herdr itself may be unusable, which their rows report.
-    if config.coordinator is not None and not all(
-        isinstance(value, HerdrError) for value in discoveries.values()
+    # An integration that is not current does not keep Herdr from listing the
+    # agents. After every other failure of both roles Herdr may be unusable,
+    # which their rows report.
+    if config.coordinator is not None and any(
+        isinstance(value, (HerdrInstallation, HerdrIntegrationError))
+        for value in discoveries.values()
     ):
         row = coordinator_diagnostic(config.coordinator, client)
         if row is not None:

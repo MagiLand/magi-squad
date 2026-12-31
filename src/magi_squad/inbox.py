@@ -60,7 +60,7 @@ class ReviewerReads(HerdrClient):
 
     def _call_timeout(self) -> float:
         """No call starts after the deadline, and none runs past it, so
-        several slow sessions share the time that is left (#243)."""
+        Git and several slow sessions share the time that is left (#243)."""
         usual = super()._call_timeout()
         if self.deadline is None:
             return usual
@@ -93,6 +93,8 @@ class Sessions:
             # No session is known, so none can be named.
             self.unread = [{"session": None,
                             "reason": format_herdr_error(str(error))}]
+            self.implementers = None
+            return
         try:
             session = self.client.session()
             # The one session in which ``status`` looks for a Reviewer.
@@ -156,7 +158,9 @@ def wait_free(repository: Repository, seconds: int) -> None:
     at most that long (#243). An Implementer whose pull request was merged
     still writes its report, and only then can it take an issue.
 
-    This reads Herdr and the ownership records, never the forge.
+    This reads Herdr, Git's list of the worktrees, and the ownership
+    records, never the forge. A list that cannot be read ends the wait; the
+    reading that follows then says what is wrong.
     """
     deadline = time.monotonic() + min(seconds, LONGEST_WAIT_SECONDS)
     while time.monotonic() < deadline:

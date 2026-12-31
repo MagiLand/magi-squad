@@ -31,6 +31,11 @@ class HerdrError(MagiSquadError):
     """Raised when installed Herdr capabilities or delivery are unusable."""
 
 
+class HerdrIntegrationError(HerdrError):
+    """Herdr can be used, but its integration for one kind of agent is not
+    current."""
+
+
 class HerdrCommandError(HerdrError):
     """A failed command with Herdr's machine-readable error code preserved."""
 
@@ -332,7 +337,8 @@ class HerdrClient:
                 if self._repository is None:
                     raise HerdrError("this Herdr client has no repository")
                 checkouts = tuple(
-                    w.root for w in list_worktrees(self._repository.primary)
+                    w.root for w in list_worktrees(
+                        self._repository.primary, self._call_timeout())
                 )
                 self._survey = tuple(
                     self._list_agents(session, checkouts)
@@ -707,7 +713,7 @@ class HerdrClient:
             None if role_line is None else role_line.split(":", 1)[1].strip()
         )
         if role_status is None or not role_status.startswith("current"):
-            raise HerdrError(
+            raise HerdrIntegrationError(
                 f"Herdr integration for {role} kind "
                 f"{agent_kind.value!r} is not current"
             )
@@ -1015,7 +1021,8 @@ class HerdrClient:
             )
 
     def _call_timeout(self) -> float:
-        """How long the call that starts now may take."""
+        """How long the call that starts now may take, to Herdr or, for the
+        list of the worktrees, to Git."""
         return self._timeout_seconds
 
     def _run(
