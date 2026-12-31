@@ -14,6 +14,8 @@ from magi_squad.doctor import diagnose
 from magi_squad.herdr import HerdrClient, HerdrError
 from magi_squad.initialization import AgentKind, git_output
 
+SKILLS = ("squad-implementer", "squad-reviewer", "squad-coordinator")
+
 
 class DoctorTests(unittest.TestCase):
     def setUp(self) -> None:
@@ -506,10 +508,10 @@ class DoctorTests(unittest.TestCase):
         f.herdr_settings(implementer_kind="claude")
         self.diagnostic(f.cli("doctor", expected=1), "Implementer identity")
 
-    def test_both_installed_skills_must_match_and_are_never_repaired(
+    def test_the_installed_skills_must_match_and_are_never_repaired(
             self) -> None:
         f = self.f
-        for name in ("squad-implementer", "squad-reviewer"):
+        for name in SKILLS:
             path = f.home / ".agents/skills" / name / "SKILL.md"
             original = path.read_bytes()
             for content in (None, b"user modification"):
@@ -527,7 +529,7 @@ class DoctorTests(unittest.TestCase):
     def test_claude_links_must_exist_and_target_the_installed_skills(
             self) -> None:
         f = self.f
-        for name in ("squad-implementer", "squad-reviewer"):
+        for name in SKILLS:
             path = f.home / ".claude/skills" / name
             path.unlink()
             self.diagnostic(f.cli("doctor", expected=1),
@@ -765,7 +767,7 @@ class DoctorTests(unittest.TestCase):
 
     def test_circular_skill_links_are_failed_json_diagnostics(self) -> None:
         f = self.f
-        for name in ("squad-implementer", "squad-reviewer"):
+        for name in SKILLS:
             link = f.home / ".claude/skills" / name
             link.unlink()
             link.symlink_to(name)

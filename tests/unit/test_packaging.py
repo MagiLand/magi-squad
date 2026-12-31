@@ -74,7 +74,8 @@ class PackagingTests(unittest.TestCase):
                     [described[key] for key in ("Name", "Version", "Summary")],
                     ["magi-squad", __version__,
                      "Independent review for coding agents."])
-                for name in ("squad-implementer", "squad-reviewer"):
+                for name in ("squad-implementer", "squad-reviewer",
+                             "squad-coordinator"):
                     path = f"magi_squad/skills/{name}/SKILL.md"
                     expected = (PROJECT_ROOT / "src" / path).read_bytes()
                     self.assertEqual(built.read(path), expected)

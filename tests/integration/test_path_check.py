@@ -648,6 +648,8 @@ class ReviewPostContract:
         expected["outputs"]["status --pr"]["budget"].update(
             extension_step=shape(3),
             automatic_extension_available=shape(True))
+        # #243 added the Coordinator, null without its entry.
+        expected["outputs"]["status --pr"]["coordinator"] = shape(None)
         # #250 added three keys to the approval.
         expected["outputs"]["status --pr"]["approval"].update(
             reviewed_head=shape("commit"), base_updates=shape([]),

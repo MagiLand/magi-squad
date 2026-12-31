@@ -59,4 +59,4 @@ With a `gh` older than 2.94, add the dependency through the REST API:
 
 The database ID is not the visible issue number or GraphQL node ID. If native dependencies are unavailable, add `Blocked by: #<number>` to the issue body.
 
-A ticket is ready when all blockers are closed and it has no assignee.
+A ticket is ready when all blockers are closed and it has no assignee. The Coordinator (specification §4.7) does not check assignees.

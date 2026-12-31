@@ -31,6 +31,11 @@ class HerdrError(MagiSquadError):
     """Raised when installed Herdr capabilities or delivery are unusable."""
 
 
+class HerdrIntegrationError(HerdrError):
+    """Herdr can be used, but its integration for one kind of agent is not
+    current."""
+
+
 class HerdrCommandError(HerdrError):
     """A failed command with Herdr's machine-readable error code preserved."""
 
@@ -103,6 +108,21 @@ def start_line(kind: AgentKind, issue: int) -> str:
     """The line on which an Implementer begins an assigned issue (§8.11)."""
     prefix = {AgentKind.CLAUDE: "/", AgentKind.CODEX: "$"}[kind]
     return f"{prefix}squad-implementer issue={issue}"
+
+
+# What a line to the Coordinator can say has happened (§8.12, #243).
+COORDINATOR_EVENTS = ("merged", "waiting")
+
+
+def coordinator_line(
+    kind: AgentKind, issue: int, implementer: str, event: str,
+) -> str:
+    """The line that tells the Coordinator to look again (§8.12)."""
+    prefix = {AgentKind.CLAUDE: "/", AgentKind.CODEX: "$"}[kind]
+    return (
+        f"{prefix}squad-coordinator issue={issue} implementer={implementer}"
+        f" event={event}"
+    )
 
 
 def result_message(pr: int, head: str, verdict: str) -> str:
@@ -317,7 +337,8 @@ class HerdrClient:
                 if self._repository is None:
                     raise HerdrError("this Herdr client has no repository")
                 checkouts = tuple(
-                    w.root for w in list_worktrees(self._repository.primary)
+                    w.root for w in list_worktrees(
+                        self._repository.primary, self._call_timeout())
                 )
                 self._survey = tuple(
                     self._list_agents(session, checkouts)
@@ -692,7 +713,7 @@ class HerdrClient:
             None if role_line is None else role_line.split(":", 1)[1].strip()
         )
         if role_status is None or not role_status.startswith("current"):
-            raise HerdrError(
+            raise HerdrIntegrationError(
                 f"Herdr integration for {role} kind "
                 f"{agent_kind.value!r} is not current"
             )
@@ -894,10 +915,18 @@ class HerdrClient:
             expected_type="agent_started",
         )
 
-    def prompt(self, name: str, message: str) -> None:
-        """Send once, without waiting for the receiving agent's turn."""
+    def prompt(
+        self, name: str, message: str, *, session: HerdrSession | None = None,
+    ) -> None:
+        """Send once, without waiting for the receiving agent's turn.
+
+        Without ``session`` the agent is one of the Implementers' session.
+        """
         self._response_result(
-            self._run(("agent", "prompt", name, message)),
+            self._run(
+                ("agent", "prompt", name, message),
+                socket_path=None if session is None else session.socket_path,
+            ),
             expected_type="agent_prompted",
         )
 
@@ -991,6 +1020,11 @@ class HerdrClient:
                 f"expected {expected_kind.value!r}"
             )
 
+    def _call_timeout(self) -> float:
+        """How long the call that starts now may take, to Herdr or, for the
+        list of the worktrees, to Git."""
+        return self._timeout_seconds
+
     def _run(
         self,
         arguments: tuple[str, ...],
@@ -1030,7 +1064,7 @@ class HerdrClient:
                 errors="strict" if strict else "replace",
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                timeout=self._timeout_seconds,
+                timeout=self._call_timeout(),
             )
         except subprocess.TimeoutExpired as error:
             command = " ".join(("herdr", *arguments))
@@ -1115,10 +1149,13 @@ def runs(agent: HerdrAgent, implementer: ImplementerConfiguration) -> bool:
     )
 
 
-def not_running(agent: HerdrAgent, repository: Repository) -> str | None:
-    """Why an agent is no Implementer that runs, whatever its name is;
-    null when only the name could stand against it."""
-    kind = repository.configuration.implementer.kind.value
+def not_running(
+    agent: HerdrAgent, repository: Repository, kind: AgentKind | None = None,
+) -> str | None:
+    """Why an agent does not *run* with ``kind``, the Implementers' unless
+    another is given, whatever its name is; null when only the name could
+    stand against it."""
+    kind = (kind or repository.configuration.implementer.kind).value
     if agent.kind is None:
         return "it is still starting"
     if agent.kind != kind:

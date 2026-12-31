@@ -760,6 +760,8 @@ class LaunchContract:
         expected["status"]["budget"].update(
             extension_step=shape(3),
             automatic_extension_available=shape(True))
+        # #243 added the Coordinator, null without its entry.
+        expected["status"]["coordinator"] = shape(None)
         # #250 added three keys to the approval.
         expected["status"]["approval"].update(
             reviewed_head=shape(None), base_updates=shape([]),

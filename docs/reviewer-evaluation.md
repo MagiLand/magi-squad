@@ -6,7 +6,7 @@ A run starts one live Codex session, which calls a real model through the person
 
 ## 1. What the set is for and what it can show
 
-The set compares two commits of this repository, each called a **runtime under test**, on the same past changes. A run of a case uses the runtime's CLI, its two packaged skills (`squad-implementer`, `squad-reviewer`), its fake `gh` and its fake Herdr.
+The set compares two commits of this repository, each called a **runtime under test**, on the same past changes. A run of a case uses the runtime's CLI, its packaged skills (`squad-implementer`, `squad-reviewer`, and from #243 on `squad-coordinator`), its fake `gh` and its fake Herdr.
 
 - It can show a large change in how many first-pass misses a runtime raises, and in how many findings match nothing.
 - It cannot show a small change in the overall rate. There are three cases, and two runs of one runtime on one case differ.
@@ -81,7 +81,7 @@ Run both from a full clone of this repository: `build` reads the base, the head 
 - `bin/`, the runtime's fake `gh` and fake Herdr (`herdr`), and `magi-squad` and `agent-squad`, which both run the runtime's CLI (a runtime from before the project's new name, #245, gets `agent-squad` only, because its skills name that command), with the interpreter named by `--python`, or else with the first `python3` of version 3.11 or later in the system's program directories (`SYSTEM_PROGRAM_DIRECTORIES` in the script: `/opt/homebrew/bin`, `/usr/local/bin`, `/usr/bin`, `/bin`, `/usr/sbin`, `/sbin`);
 - `runtime/`, the runtime's package and its two fakes, and nothing else of the repository. The package is `src/magi_squad`, or `src/agent_squad` when the runtime commit has no `src/magi_squad`; `build` refuses a commit that holds neither, naming it, and creates no case directory;
 - `forge.json` and `herdr.json`, the fakes' models, filled from the record at the cut with the pull request open, and with the Implementer agent the configuration names;
-- `home/`, the case's home directory, where the runtime's own `skill install` has installed the two skills, with a copy of the `code-review` skill (from `--code-review`, or else from `~/.agents/skills/code-review`);
+- `home/`, the case's home directory, where the runtime's own `skill install` has installed its skills, with a copy of the `code-review` skill (from `--code-review`, or else from `~/.agents/skills/code-review`);
 - `state/` and `config/`, the case's state and configuration directories;
 - `build.json`, the build record: the case, the runtime's full commit ID, the digest of the `code-review` copy, the interpreter, the review worktree, and a digest of every file in `bin/` and every installed skill file.
 

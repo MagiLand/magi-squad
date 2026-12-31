@@ -48,7 +48,7 @@ magi-squad --version
 magi-squad skill install
 ```
 
-The version is `0.10.0`. Skill installation copies the two role skills into
+The version is `0.10.0`. Skill installation copies the three role skills into
 `~/.agents/skills` for Codex and links them from `~/.claude/skills` for Claude
 Code. `--codex` selects the copies only; `--claude` selects the links only.
 An existing differing file or link is refused. Inspect the difference before
@@ -154,6 +154,11 @@ warns when no Implementer runs. It has one “Implementer identity” row for ea
 Implementer that runs. Such a row warns about an agent that is still starting,
 and fails for one that has another kind. When it finds none of these, one row
 warns that no Implementer runs, or fails when a Herdr session could not be read.
+
+A Coordinator may run in another session than the Implementers
+([Let a Coordinator assign the issues](#let-a-coordinator-assign-the-issues)).
+When the configuration has one, the `doctor` row “Coordinator” says whether it
+runs; that it does not run is a warning.
 
 There is one exception to the rule that these commands use one session. Before
 `reviewer close`, `reviewer launch`, `pr merge`, or `pr cleanup` removes a
@@ -684,6 +689,73 @@ whether it merges it. For anything else, such as a lasting effect, it asks you.
 An Implementer that owns more than one unfinished issue reads its inbox before
 it becomes idle.
 
+### Let a Coordinator assign the issues
+
+A Coordinator is an optional agent that starts the next ready issue whenever an
+Implementer is free, so that you do not start each issue yourself. It only
+assigns issues. It writes no code, launches no Reviewer, merges nothing, and
+answers no question for you.
+
+Add it to `.agent-squad/config.json` by hand, after every machine that uses this
+file has the new CLI, because an older one refuses the file:
+
+```json
+"coordinator": {
+  "agent_name": "coordinator",
+  "kind": "claude"
+}
+```
+
+`agent_name` is its whole name in Herdr. It must not be a name that an
+Implementer can have, and must not begin with `reviewer-`. `kind` is `claude` or
+`codex`. Run `magi-squad skill install` again, because the Coordinator has a
+skill of its own. Then type in a free shell pane in the primary checkout:
+
+```bash
+magi-squad coordinator launch
+```
+
+The pane may be in the Herdr session of the Implementers or in another one.
+Native agent arguments go after `--`. Launch the Implementers too, each in its
+own pane. In the Coordinator's pane, invoke `/squad-coordinator` in Claude Code
+or `$squad-coordinator` in Codex, name the work, and say whether merges are
+allowed, for example:
+
+```text
+/squad-coordinator Work through the milestone v1.0.0. Merges are allowed.
+```
+
+- One instruction can cover many issues: a milestone, a label, or a list of
+  numbers. When you allow merges, a pull request without a hold can reach the
+  base branch without a question to you about that issue. A held one still waits
+  for you.
+- Your words are quoted on each issue that it starts, so they are public
+  wherever the issue is.
+- It starts only an issue that is open, carries `ready-for-agent`, has no open
+  blocker, and belongs to nobody. The lowest number goes first unless you give
+  an order. It remembers the others and starts them once they are ready.
+- It does not look at the assignees of an issue. Do not leave `ready-for-agent`
+  on an issue that somebody works on by hand.
+- An Implementer tells it after each merge, and when it waits for you. The
+  Coordinator then names who waits and in which pane. Answer in that
+  Implementer's pane, not in the Coordinator's.
+- A new issue clears the conversation of its Implementer, and with it the final
+  report of the issue before. The Coordinator lists each merged pull request,
+  and `/resume` in that pane opens the earlier conversation again. After a pull
+  request that delivered only a part of an issue it may have to ask you for the
+  number.
+- You can write to it at any time: name more work, change the order, or stop it.
+  You can also start an issue directly in an Implementer's pane, as before.
+- Do not leave text that you typed and did not send in its pane, because it is
+  joined with the next line that an Implementer sends.
+- Its instruction exists only in its conversation. After it has exited, or after
+  `/clear` or `/new`, the issues that run go on, and nothing new starts until you
+  give the instruction again. Launch it again after it has exited. When you think
+  that a line was lost, write it a message such as “go on”.
+
+To go back to an older CLI, or to work without a Coordinator, remove
+`coordinator` from the configuration.
+
 ## PR conventions and recovery
 
 The [PR conventions](docs/magi-squad-spec.md#7-pull-request-conventions)
@@ -807,8 +879,9 @@ shipped command path.
 | `init`, `doctor`, `skill install` | Configure the consuming repository, diagnose prerequisites, install role skills. |
 | `issue view`, `issue list`, `issue comment`, `issue create`, `issue label` | Read the governing issue, comments, labels, milestone, dependencies, and configured paths; list a milestone's issues, issues with given labels, or issues in a state, each closed issue with the merged pull requests the forge links to it as closing it; post a marked Implementer note, such as a root cause, on an open issue; file follow-up work as a new issue labelled `needs-triage`, except a later follow-up of a PR, which goes into a comment on that PR's open follow-up issue; add or remove existing labels on an issue to apply a closing rule the repository documents, never removing `needs-triage`, `needs-info`, `ready-for-human`, or `wontfix`. |
 | `implementer launch`, `implementer name` | Start an Implementer under a free name in the Herdr pane where you type the command; print the name of the Implementer that runs the command, its own unfinished issues, and the unfinished issues whose owner has exited. Neither calls the forge. |
-| `issue start`, `issue reassign` | Create the worktree and branch of an issue and record which Implementer owns it; take over an issue whose owner has exited, or, with `--to`, record another owner. Implementer only; neither writes to the forge, except that `issue start` with `--to`, `--merge`, and `--body` starts the issue for another Implementer and posts your words on it. |
-| `inbox` | Show what the unfinished issues of each Implementer wait for, and which Implementer is free. Reads only. |
+| `issue start`, `issue reassign` | Create the worktree and branch of an issue and record which Implementer owns it; take over an issue whose owner has exited, or, with `--to`, record another owner. Both use the Implementer account; an Implementer runs them, and the Coordinator runs only the start for another agent. Neither writes to the forge, except that `issue start` with `--to`, `--merge`, and `--body` starts the issue for another Implementer and posts your words on it. |
+| `coordinator launch`, `coordinator notify` | Start the configured Coordinator in the Herdr pane where you type the command; send the Coordinator the one line that says that an issue was merged or that its Implementer waits for you, which an Implementer runs. Neither calls the forge. |
+| `inbox` | Show what the unfinished issues of each Implementer wait for, and which Implementer is free; with `--wait-free <seconds>`, wait first until those without an unfinished issue have finished their work. Reads only. |
 | `pr create`, `pr report` | Publish the Task and implementation report, ending with `Closes #<issue>`, or with `Ref #<issue>` under `pr create --partial --task <file>` for a PR that delivers part of an issue and leaves it open; update the report on an open PR, keeping that footer. |
 | `pr head`, `pr reviews`, `pr checks`, `status` | Read exact revision identities, reviews, CI results at the PR head or a merged PR's merge commit, and derived workflow state. |
 | `pr rerun` | Run the failed CI jobs at a PR's head or a merged PR's merge commit again, at most three times per unit at one commit and only after the waits after a failed attempt; Implementer only. |
@@ -823,7 +896,7 @@ shipped command path.
 | `decision post`, `stop post` | Record Developer authority or stop the review loop. |
 | `budget extend` | Extend a used-up review budget by `review_extension_step` without a Developer decision, when `status` reports `checkpoint`; Implementer only. |
 | `handoff review-result`, `handoff stopped` | Deliver fixed notifications after the corresponding forge record exists. |
-| `events report` | Print review-loop figures from the local event store: one row per recorded pull request and one set of totals, for the configured repository or, with `--all-projects`, for every project. You run it, or an agent you ask; neither skill uses it. |
+| `events report` | Print review-loop figures from the local event store: one row per recorded pull request and one set of totals, for the configured repository or, with `--all-projects`, for every project. You run it, or an agent you ask; no skill uses it. |
 
 The [end-to-end example](docs/magi-squad-example.md) shows publication,
 approval, recovery, and merge.

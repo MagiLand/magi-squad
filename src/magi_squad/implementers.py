@@ -5,6 +5,7 @@ Herdr starts an agent only in a pane whose shell is at its prompt, so the
 command cannot do it while it runs. It checks what can be checked, leaves a
 helper process behind, and ends; the helper starts the agent. The helper is
 this module run by itself, not a command, so it writes no event.
+``coordinator launch`` does the same with its own module (#243).
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+from typing import Callable
 
 from .herdr import (
     CallerUnknownError,
@@ -28,6 +30,7 @@ from .herdr import (
     runs,
 )
 from .initialization import (
+    AgentKind,
     MagiSquadError,
     Repository,
     load_initialized_repository,
@@ -40,12 +43,7 @@ def launch(
 ) -> dict:
     """Check that the caller's pane can get an Implementer, and leave the
     helper that starts it. Nothing has started when this returns."""
-    if repository.root != repository.primary:
-        raise MagiSquadError(
-            "implementer launch works only in the primary checkout,"
-            f" {repository.primary}, not in the linked worktree"
-            f" {repository.root}"
-        )
+    require_primary(repository, "implementer launch")
     implementer = repository.configuration.implementer
     if kind not in (None, implementer.kind.value):
         raise MagiSquadError(
@@ -53,7 +51,7 @@ def launch(
             f" {implementer.kind.value!r}"
         )
     client = HerdrClient(repository.primary, repository=repository)
-    session, pane = own_pane(client)
+    session, pane = own_pane(client, "implementer launch")
     others = [
         found for found in client.survey() if found.session != session
     ]
@@ -70,18 +68,7 @@ def launch(
                 )
     if not free_names(repository, agents_of(client, session)):
         raise MagiSquadError(NO_FREE_NAME)
-    # Standard error stays the pane's, for the one line after a failure.
-    # Standard output does not, so that nothing that reads it waits for the
-    # helper. -P: a file of the repository must not hide a module. It keeps
-    # the working directory, so that a relative PATH still finds Herdr.
-    subprocess.Popen(
-        [
-            sys.executable, "-P", "-m", "magi_squad.implementers",
-            session.name, session.socket_path, pane, *agent_args,
-        ],
-        shell=False, start_new_session=True,
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-    )
+    leave_helper("magi_squad.implementers", session, pane, agent_args)
     return {
         "session": session.name,
         "pane": pane,
@@ -98,15 +85,45 @@ NO_FREE_NAME = (
 )
 
 
-def own_pane(client: HerdrClient) -> tuple[HerdrSession, str]:
-    """The pane that the inherited variables name, once it is proved that
-    this command runs in it. No other command reads these variables (§8.2).
+def require_primary(repository: Repository, command: str) -> None:
+    if repository.root != repository.primary:
+        raise MagiSquadError(
+            f"{command} works only in the primary checkout,"
+            f" {repository.primary}, not in the linked worktree"
+            f" {repository.root}"
+        )
+
+
+def leave_helper(
+    module: str, session: HerdrSession, pane: str,
+    agent_args: tuple[str, ...],
+) -> None:
+    """Leave the process that starts the agent once this command has ended.
+
+    Standard error stays the pane's, for the one line after a failure.
+    Standard output does not, so that nothing that reads it waits for the
+    helper. -P: a file of the repository must not hide a module. It keeps
+    the working directory, so that a relative PATH still finds Herdr.
     """
+    subprocess.Popen(
+        [
+            sys.executable, "-P", "-m", module,
+            session.name, session.socket_path, pane, *agent_args,
+        ],
+        shell=False, start_new_session=True,
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+    )
+
+
+def own_pane(client: HerdrClient, command: str) -> tuple[HerdrSession, str]:
+    """The pane that the inherited variables name, once it is proved that
+    this command runs in it. Only the two launch commands read these
+    variables (§8.2)."""
     socket_path = os.environ.get("HERDR_SOCKET_PATH")
     pane = os.environ.get("HERDR_PANE_ID")
     if not socket_path or not pane:
         raise MagiSquadError(
-            "implementer launch runs in a Herdr pane, where HERDR_SOCKET_PATH"
+            f"{command} runs in a Herdr pane, where HERDR_SOCKET_PATH"
             " and HERDR_PANE_ID are set"
         )
     session = next((
@@ -169,15 +186,27 @@ def start_first_free(
 ) -> str:
     """Start the Implementer under the first name that Herdr accepts."""
     found = agents_of(client, session)
-    names = free_names(repository, found)
+    return start_first(
+        client, session, pane, repository.configuration.implementer.kind,
+        agent_args, lambda: free_names(repository, found), NO_FREE_NAME,
+    )
+
+
+def start_first(
+    client: HerdrClient, session: HerdrSession, pane: str, kind: AgentKind,
+    agent_args: tuple[str, ...], free: Callable[[], list[str]],
+    none_free: str,
+) -> str:
+    """Start an agent under the first name of ``free`` that Herdr accepts,
+    while the pane is still busy with the launch command, too."""
+    names = free()
     taken: set[str] = set()
     deadline = time.monotonic() + SHELL_READY_TIMEOUT_SECONDS
     while names:
         busy = None
         try:
             client.start_agent(
-                names[0], repository.configuration.implementer.kind, pane,
-                agent_args, session=session,
+                names[0], kind, pane, agent_args, session=session,
             )
             return names[0]
         except HerdrCommandError as error:
@@ -191,43 +220,40 @@ def start_first_free(
                 busy = error
                 time.sleep(min(0.1, max(0, deadline - time.monotonic())))
         # An unfinished issue can have been given to a free name meanwhile.
-        names = [
-            name for name in free_names(repository, found)
-            if name not in taken
-        ]
+        names = [name for name in free() if name not in taken]
         if busy is not None and time.monotonic() >= deadline:
             raise busy
-    raise MagiSquadError(NO_FREE_NAME)
+    raise MagiSquadError(none_free)
 
 
-def helper(arguments: list[str]) -> str | None:
-    """Start the agent; the line for the pane when that fails."""
+def helper(
+    arguments: list[str], role: str, start: Callable[..., object],
+) -> None:
+    """Start the agent, and write one line to the pane when that fails."""
     name, socket_path, pane, *agent_args = arguments
     try:
         repository = load_initialized_repository(Path.cwd())
-        start_first_free(
+        start(
             repository,
             HerdrClient(repository.primary, repository=repository),
             HerdrSession(name, True, socket_path), pane, tuple(agent_args),
         )
-        return None
     except (MagiSquadError, OSError, ValueError) as error:
         code = getattr(error, "code", None)
         if code == "agent_not_ready":
             # The agent has its name and waits in the pane for an answer.
-            return None
-        return (
-            "magi-squad: the Implementer did not start:"
+            return
+        line = (
+            f"magi-squad: the {role} did not start:"
             f" {format_herdr_error(str(error))}" + (
                 "; if the program still runs in this pane, it has no name:"
                 " exit it and launch again" if code == "timeout" else ""
             )
         )
-
-
-if __name__ == "__main__":
-    line = helper(sys.argv[1:])
-    if line is not None:
         # The shell's prompt or the program's screen may be there already,
         # and a program can have switched off the terminal's line endings.
         sys.stderr.write(f"\r\n{line}\r\n")
+
+
+if __name__ == "__main__":
+    helper(sys.argv[1:], "Implementer", start_first_free)

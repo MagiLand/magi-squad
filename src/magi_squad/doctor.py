@@ -11,8 +11,16 @@ from typing import Callable, Iterator
 
 from . import events
 from .forge import Forge, PullRequest, make_forge
-from .herdr import HerdrClient, HerdrError, HerdrSessionError, runs
+from .herdr import (
+    HerdrClient,
+    HerdrError,
+    HerdrInstallation,
+    HerdrIntegrationError,
+    HerdrSessionError,
+    runs,
+)
 from .initialization import (
+    CoordinatorConfiguration,
     ImplementerConfiguration,
     MagiSquadError,
     LOCAL_EXCLUDE_PATTERNS,
@@ -282,6 +290,52 @@ def implementer_diagnostics(
     return rows or [row("warn", "no Implementer runs")]
 
 
+def coordinator_diagnostic(
+    coordinator: CoordinatorConfiguration, client: HerdrClient,
+) -> Diagnostic | None:
+    """The row of the configured Coordinator (§10.3, #243); null when the
+    sessions cannot be listed, which the Implementers' rows report."""
+    try:
+        survey = client.survey()
+    except HerdrError:
+        return None
+    name, kind = coordinator.agent_name, coordinator.kind.value
+    found = [
+        (agents.session.name, agent)
+        for agents in survey for agent in agents.agents
+        if agent.name == name and agent.here is not False
+    ]
+    unread = [
+        f"{agents.session.name} ({agents.unread})" for agents in survey
+        if agents.unread is not None
+    ]
+    if len(found) > 1:
+        severity, detail = "fail", (
+            f"{len(found)} agents have the name {name}, in the Herdr sessions "
+            + ", ".join(session for session, _ in found))
+    elif found:
+        session, agent = found[0]
+        detail = f"{name} in the Herdr session {session}"
+        if agent.kind not in (None, kind):
+            severity = "fail"
+            detail += f" has the kind {agent.kind!r}, not {kind!r}"
+        elif agent.here is None:
+            severity = "warn"
+            detail += " has no usable working directory"
+        elif agent.kind is None:
+            severity = "warn"
+            detail += " is still starting"
+        else:
+            severity = "pass"
+    elif unread:
+        severity, detail = "fail", (
+            f"{name} was not found, and these Herdr sessions could not be"
+            f" read: {', '.join(unread)}")
+    else:
+        severity, detail = "warn", f"{name} does not run"
+    return Diagnostic("Coordinator", severity, detail)
+
+
 def diagnose(
     start: Path,
     *,
@@ -469,6 +523,16 @@ def diagnose(
     else:
         add("Implementer identity", "warn", "the Implementers were not"
             " checked, because a Herdr discovery failed")
+    # An integration that is not current does not keep Herdr from listing the
+    # agents. After every other failure of both roles Herdr may be unusable,
+    # which their rows report.
+    if config.coordinator is not None and any(
+        isinstance(value, (HerdrInstallation, HerdrIntegrationError))
+        for value in discoveries.values()
+    ):
+        row = coordinator_diagnostic(config.coordinator, client)
+        if row is not None:
+            add(row.check, row.severity, row.detail)
 
     home = Path.home()
     for name in SKILL_NAMES:

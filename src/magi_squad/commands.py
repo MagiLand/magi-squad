@@ -982,6 +982,7 @@ def view_issue(repository: Repository, forge: Forge, number: int) -> dict:
         # Only this read asks for dependencies (#144).
         **forge.issue_dependencies(number),
         "paths": workflow_paths(repository, issue=number),
+        "coordinator": repository.configuration.coordinator_name,
         **reported_issue(repository, number, record["comments"]),
     }
 
