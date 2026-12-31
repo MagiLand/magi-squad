@@ -6,6 +6,9 @@ if [ "$(uname -s)" != Darwin ]; then
   echo "scripts/final-run runs on macOS only" >&2
   exit 1
 fi
+# From the caller, these could make "make" skip its recipes or ignore a
+# failure, and CDPATH could lead to another folder.
+unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES CDPATH
 cd -- "$(dirname -- "$0")/.."
 make venv
 make test JOBS=6

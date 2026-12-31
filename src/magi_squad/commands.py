@@ -109,6 +109,7 @@ from .initialization import (
     decode_json,
     git_output,
     list_worktrees,
+    local_git_environment,
     run_git,
 )
 from .validation import JsonValidator
@@ -149,6 +150,42 @@ def is_ancestor(root: Path, earlier: str, later: str) -> bool:
         root, "merge-base", "--is-ancestor", earlier, later,
         environment={**os.environ, **FETCHED_HISTORY},
     ).returncode == 0
+
+
+def is_local_ancestor(root: Path, earlier: str, later: str) -> bool:
+    """``is_ancestor`` from the local objects alone, for an answer that must
+    not rest on an error (§7.9, #273).
+
+    A commit that is absent here is no ancestor, and is not fetched. When Git
+    cannot tell, for example for a damaged commit, this raises.
+    """
+    environment = {**local_git_environment(), **FETCHED_HISTORY}
+    try:
+        found = subprocess.run(
+            ["git", "cat-file", "--batch-check=%(objecttype)"], cwd=root,
+            shell=False, input=earlier + "\n", capture_output=True,
+            text=True, encoding="utf-8", errors="replace", timeout=45,
+            env=environment,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise MagiSquadError(f"git cat-file failed: {error}") from None
+    # Git also calls a commit missing that it cannot read, with a message.
+    if (found.stdout == f"{earlier} missing\n" and not found.returncode
+            and not found.stderr):
+        return False
+    if found.stdout != "commit\n" or found.returncode:
+        raise MagiSquadError(
+            f"git cannot read the commit {earlier}: "
+            + (found.stderr.strip() or found.stdout.strip()
+               or f"git cat-file exited {found.returncode}"))
+    result = run_git(root, "merge-base", "--is-ancestor", earlier, later,
+                     environment=environment)
+    if result.returncode not in (0, 1):
+        raise MagiSquadError(
+            f"git cannot tell whether {earlier} is an ancestor of {later}: "
+            + (result.stderr.strip()
+               or f"git merge-base exited {result.returncode}"))
+    return result.returncode == 0
 
 
 def review_base(repository: Repository, pr: PullRequest) -> tuple[str, str]:
@@ -338,9 +375,8 @@ def final_run_reason(
         left = not_exempt(base)
         if not left:
             return None
-        # A commit that is missing here is no ancestor for Git.
         earlier = next((commit for commit in passes if commit != head
-                        and is_ancestor(root, commit, head)), None)
+                        and is_local_ancestor(root, commit, head)), None)
         if earlier is not None:
             left = not_exempt(earlier)
             if not left:

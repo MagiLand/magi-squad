@@ -640,6 +640,7 @@ def run_in_checkout(
     posted = "nothing was posted"
     try:
         clone(checkout, head)
+        check_script(checkout.path, head, script)
         if announce is not None:
             posted = "no result was posted"
             announce()
@@ -667,7 +668,11 @@ def post_comment(
     forge: Forge, number: int, account: str, body: str,
 ) -> Evidence:
     """Post ``body``, and check that the forge answered with it."""
-    comment = forge.comment(number, body)
+    try:
+        comment = forge.comment(number, body)
+    except RecursionError:
+        # The JSON decoder raises it for an answer that is nested too deeply.
+        raise MagiSquadError("the forge's answer cannot be read") from None
     if (comment.author.casefold() != account.casefold()
             or comment.body != body):
         raise MagiSquadError(f"comment {comment.id} response mismatch")
@@ -765,6 +770,46 @@ def clone(checkout: Checkout, head: str) -> None:
         raise MagiSquadError(
             f"cannot make a checkout of {head}: {error}"
         ) from None
+
+
+def check_script(checkout: Path, head: str, script: str) -> None:
+    """Refuse a checkout that does not hold ``script`` as ``head`` has it.
+
+    On a file system that ignores case or Unicode composition, another file
+    of the commit can lie in its place, and Git only warns of it.
+    """
+    environment = script_environment()
+    environment.update(without_hooks(checkout, environment))
+    path = checkout / script
+    try:
+        # The bytes that Git writes in a checkout, after its filters.
+        expected = subprocess.run(
+            ["git", "cat-file", "--filters", f"{head}:{script}"],
+            cwd=checkout, shell=False, stdin=subprocess.DEVNULL,
+            capture_output=True, timeout=CLONE_TIMEOUT, env=environment,
+        )
+        if expected.returncode:
+            raise MagiSquadError(
+                f"cannot read {shown(script)} of {head}: "
+                + (expected.stderr.decode("utf-8", "replace").strip()
+                   or f"git cat-file exited {expected.returncode}"))
+        # No part of the path may be a link, which names another file.
+        same = (
+            os.path.realpath(path)
+            == os.path.join(os.path.realpath(checkout), script)
+            and stat.S_ISREG(os.lstat(path).st_mode)
+            and os.access(path, os.X_OK)
+            and path.read_bytes() == expected.stdout
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise MagiSquadError(
+            f"cannot check {shown(script)} in the checkout of {head}:"
+            f" {error}") from None
+    if not same:
+        raise MagiSquadError(
+            f"the checkout of {head} does not hold {shown(script)} as the"
+            " commit has it; another path of the commit may differ from it"
+            " only in case or Unicode composition")
 
 
 def run_script(

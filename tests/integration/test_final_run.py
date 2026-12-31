@@ -13,6 +13,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -673,6 +674,60 @@ class FinalRunContract:
         self.state(None)
         self.merge(expected=4)
 
+    def test_a_pass_that_git_cannot_compare_hides_no_change(self) -> None:
+        f = self.f
+        self.approve()
+        self.record("passed")
+        self.commit("src/code.py")
+        self.record("passed")
+        second = self.head
+        f.git("rm", "-q", "src/code.py", cwd=f.worktree)
+        self.commit("a.md")
+        self.approve()
+        # Only the first of the two passes is one that exempt files follow.
+        self.assertIn(second, self.state(None)["final_run"]["reason"])
+        tools = f.root / "failing-git"
+        tools.mkdir()
+        (tools / "git").write_text(
+            f'#!/bin/sh\n[ "$*" != "merge-base --is-ancestor {second}'
+            f' {self.head}" ] || exit 128\n'
+            f'exec {shlex.quote(shutil.which("git"))} "$@"\n')
+        (tools / "git").chmod(0o755)
+        f.env["PATH"] = f'{tools}:{f.env["PATH"]}'
+        reason = self.state(None)["final_run"]["reason"]
+        self.assertIn(f"git cannot tell whether {second}", reason)
+        self.merge(expected=4)
+
+    def test_a_commit_with_a_pass_is_read_only_here(self) -> None:
+        from magi_squad.commands import is_local_ancestor
+
+        f = self.f
+        origin, partial = f.root / "whole", f.root / "partial"
+        f.git("clone", "-q", str(f.repo), str(origin), cwd=f.root)
+        for name in ("allowFilter", "allowAnySHA1InWant"):
+            f.git("config", f"uploadpack.{name}", "true", cwd=origin)
+        f.git("clone", "-q", "--filter=blob:none", origin.as_uri(),
+              str(partial), cwd=f.root)
+        head = f.git("rev-parse", "HEAD", cwd=partial)
+        parent = f.git("rev-parse", "HEAD~", cwd=partial)
+        tree = f.git("rev-parse", "HEAD^{tree}", cwd=origin)
+        beside = f.git("commit-tree", tree, "-m", "test: beside", cwd=origin)
+        self.assertTrue(is_local_ancestor(partial, parent, head))
+        self.assertFalse(is_local_ancestor(partial, head, parent))
+        self.assertFalse(is_local_ancestor(partial, beside, head))
+        self.assertEqual(subprocess.run(
+            ["git", "cat-file", "--batch-check"], cwd=partial, shell=False,
+            check=True, input=beside, capture_output=True, text=True,
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+        ).stdout, f"{beside} missing\n")
+        with self.assertRaisesRegex(MagiSquadError, "cannot read the commit"):
+            is_local_ancestor(origin, tree, head)
+        damaged = origin / ".git/objects" / beside[:2] / beside[2:]
+        damaged.chmod(0o644)
+        damaged.write_text("damaged\n")
+        with self.assertRaisesRegex(MagiSquadError, "cannot read the commit"):
+            is_local_ancestor(origin, beside, head)
+
     def test_what_git_cannot_answer_leaves_the_run_needed(self) -> None:
         self.only("a.md")
         self.approve()
@@ -775,6 +830,27 @@ class FinalRunContract:
         state = self.state(None)
         self.assertEqual([d["kind"] for d in state["diagnostics"]], kinds)
 
+    def test_a_record_in_another_form_has_no_effect(self) -> None:
+        self.approve()
+        self.permit("ci-exception")
+        self.state(None, "--accept-ci-exception")
+        line = "Final run: " + json.dumps({"script": SCRIPT})
+        tails = ["\n" + line, "\n\n\n" + line, "\n\n " + line,
+                 "\n \n" + line, "\n\n\r\n" + line,
+                 '\n\nFinal run: {"script": "scripts/é"}']
+        tails += ["\n\nFinal run: " + json.dumps({"script": script})
+                  for script in ("", "/a", "./a", "../a", "a/../b", "a\0b")]
+        for tail in tails:
+            for result in ("started", "failed", "passed"):
+                self.say(f"AGENT_SQUAD/0.5.0 FINAL_RUN head={self.head}"
+                         f" result={result}{tail}")
+        state = self.state(None, "--accept-ci-exception")
+        self.assertEqual([d["kind"] for d in state["diagnostics"]],
+                         ["malformed"] * 3 * len(tails))
+        # A character outside ASCII is valid as an escape.
+        self.record("failed", script="scripts/é")
+        self.state("failed")
+
     # The permission for another run (criterion 11).
 
     def test_the_permission_is_refused_when_nothing_asks_for_it(self) -> None:
@@ -872,6 +948,73 @@ class FinalRunContract:
             self.direct(repository, forge)
         self.assertEqual(self.writes(), before)
 
+    def no_run_in_another_checkout(self, error: str, before: int) -> None:
+        self.assertIn(f"does not hold {SCRIPT} as the commit has it", error)
+        self.assertIn("nothing was posted", error)
+        self.assertEqual(self.writes(), before)
+        self.assertFalse((self.out / "ran").exists())
+        self.assertFalse(self.checkout.exists())
+
+    def test_another_file_in_the_place_of_the_script_is_no_run(self) -> None:
+        self.approve()
+        self.plan(': > "$OUT/ran"')
+        real, before = local_ci.clone, self.writes()
+
+        def other_text(path: Path) -> None:
+            path.write_text("#!/bin/sh\nexit 0\n")
+
+        def no_program(path: Path) -> None:
+            path.chmod(0o644)
+
+        def link(path: Path) -> None:
+            path.rename(path.with_name("moved"))
+            path.symlink_to("moved")
+
+        def linked_folder(path: Path) -> None:
+            path.parent.rename(path.parent.with_name("moved"))
+            path.parent.symlink_to("moved")
+
+        for change in (other_text, no_program, link, linked_folder):
+            def clone(checkout: object, head: str) -> None:
+                real(checkout, head)
+                change(checkout.path / SCRIPT)
+
+            with self.subTest(change=change.__name__), self.in_process(
+            ) as (repository, forge), patch(
+                "magi_squad.local_ci.clone", clone,
+            ), self.assertRaises(MagiSquadError) as caught:
+                self.direct(repository, forge)
+            self.no_run_in_another_checkout(str(caught.exception), before)
+
+    def test_a_name_that_collides_with_the_script_is_no_run(self) -> None:
+        f = self.f
+        (f.root / "Case").touch()
+        if not (f.root / "case").exists():
+            self.skipTest("this file system tells letter case apart")
+        f.git("config", "core.ignorecase", "false")
+        blob = f.git("hash-object", "-w", f.write("other", "#!/bin/sh\n"),
+                     cwd=f.worktree)
+        f.git("update-index", "--add", "--cacheinfo",
+              f"100755,{blob},{SCRIPT.lower()}", cwd=f.worktree)
+        f.git("commit", "-m", "test: add an alias", cwd=f.worktree)
+        self.push()
+        self.approve()
+        self.plan(': > "$OUT/ran"', "exit 7")
+        before = self.writes()
+        self.no_run_in_another_checkout(
+            self.final(expected=1)["error"], before)
+        self.merge(expected=4)
+
+    def test_a_script_that_git_converts_still_runs(self) -> None:
+        f = self.f
+        (f.worktree / ".gitattributes").write_text("scripts/* ident\n")
+        with (f.worktree / SCRIPT).open("a") as file:
+            file.write("# $Id$\n")
+        self.commit()
+        self.approve()
+        self.plan("! grep -q 'Id[$]' \"$0\"")
+        self.assertEqual(self.final()["result"], "passed")
+
     def test_a_scratch_folder_that_is_a_link_is_refused(self) -> None:
         self.approve()
         elsewhere = self.f.root / "elsewhere"
@@ -898,6 +1041,25 @@ class FinalRunContract:
         self.assertFalse((self.out / "ran").exists())
         self.assertFalse(self.checkout.exists())
         self.assertEqual(list(self.scratch.glob("*.log")), [])
+
+    def test_an_answer_that_cannot_be_read_confirms_nothing(self) -> None:
+        self.approve()
+        self.plan("exit 1")
+        for number, text in ((1, "the script did not run"),
+                             (2, "the script failed, and its log is")):
+            with self.subTest(number=number), self.in_process() as (
+                    repository, forge):
+                calls = iter(range(1, 3))
+                real = forge.comment
+
+                def comment(pr: int, body: str) -> object:
+                    if next(calls) == number:
+                        raise RecursionError
+                    return real(pr, body)
+
+                forge.comment = comment
+                with self.assertRaisesRegex(MagiSquadError, text):
+                    self.direct(repository, forge)
 
     def answer_with_another_comment(self, forge: object, number: int) -> None:
         """Let the forge answer the comment of this number with another."""
@@ -1061,6 +1223,51 @@ class ScriptTests(unittest.TestCase):
                 result, made = self.run_script("Darwin", failing)
                 self.assertEqual((result.returncode, made), (status, calls),
                                  result.stderr)
+
+    def copy(self, root: Path, recipe: str) -> Path:
+        """A repository with this script and a small Makefile."""
+        script = root / "repo/scripts/final-run"
+        script.parent.mkdir(parents=True)
+        shutil.copy(PROJECT_ROOT / "scripts/final-run", script)
+        (root / "repo/Makefile").write_text(
+            f"venv:\n\t@:\ntest:\n\t{recipe}\n")
+        (root / "uname").write_text("#!/bin/sh\necho Darwin\n")
+        (root / "uname").chmod(0o755)
+        return script
+
+    def test_no_inherited_option_of_make_hides_a_failure(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = self.copy(root, "exit 7")
+            (root / "ignore.mk").write_text(".IGNORE:\n")
+            for name, value in (
+                ("MAKEFLAGS", "n"), ("MAKEFLAGS", "i"), ("MAKEFLAGS", "t"),
+                ("MAKEFLAGS", "q"), ("MFLAGS", "-n"), ("GNUMAKEFLAGS", "-n"),
+                ("GNUMAKEFLAGS", "-i"), ("MAKEFILES", f"{root}/ignore.mk"),
+            ):
+                with self.subTest(name=name, value=value):
+                    result = subprocess.run(
+                        [str(script)], cwd=root, shell=False, check=False,
+                        capture_output=True, text=True, env={
+                            **os.environ, name: value,
+                            "PATH": f"{root}:{os.environ['PATH']}"})
+                    self.assertEqual(result.returncode, 2, result.stdout)
+                    self.assertIn("exit 7", result.stdout)
+
+    def test_a_relative_call_stays_in_its_repository(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve()
+            self.copy(root, "pwd -P > ran")
+            (root / "other/repo/scripts").mkdir(parents=True)
+            shutil.copy(root / "repo/Makefile", root / "other/repo/Makefile")
+            subprocess.run(
+                ["repo/scripts/final-run"], cwd=root, shell=False, check=True,
+                capture_output=True, env={
+                    **os.environ, "CDPATH": str(root / "other"),
+                    "PATH": f"{root}:{os.environ['PATH']}"})
+            self.assertEqual((root / "repo/ran").read_text(),
+                             f"{root}/repo\n")
+            self.assertFalse((root / "other/repo/ran").exists())
 
     def test_it_stops_on_another_system(self) -> None:
         result, made = self.run_script("Linux")

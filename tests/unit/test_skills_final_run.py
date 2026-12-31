@@ -85,6 +85,8 @@ SKILLS = {
         "Otherwise run now, at the present head. - **The Developer allowed "
         "the merge without a pass:** the entry has a `flag`, and it no "
         "longer matters for the update.",
+        "A CI entry needs no wait before an update, because the checks run "
+        "again at the new head.",
         "That does not hold for a `final_run` entry, whose record carries "
         "over.",
         # Point 3: while it runs.
@@ -104,10 +106,16 @@ SKILLS = {
         "blocks it, as after a base update. While a check is pending, "
         "“checks still pending” stays the report.",
         # Point 5: after a failure.
+        "Every report of an approval and the final report name each start "
+        "without a result, from `without_result`.",
+        "**After `failed`.** Read the log, whose path is in the output of "
+        "the command.",
         "When the change caused the failure, fix it and have the new head "
         "reviewed. Otherwise report what failed, and why the change is not "
         "the cause, with exactly one recommended option, either one more run "
         "or the merge without a pass, and wait.",
+        "Record the answer as section 7 says: `--kind final-run` for one "
+        "more run, `--kind ci-exception` for the merge without a pass.",
         "Neither is an instruction to merge.",
         # Point 6: after an end without a result.
         "Read `status` first, and use a result that is there.",
@@ -288,6 +296,72 @@ SPEC = (
     ("## 19. ", "## 20. ",
      "and `pr final-run`, with which it runs the repository's own script "
      "there after the approval, #273)"),
+    ("### 4.2 ", "### 4.3 ",
+     "where a final run that is needed has its own place in the order "
+     "(#273);"),
+    ("### 5.3 ", "### 5.4 ",
+     "`reviewer launch` creates it, or `pr local-ci` or `pr final-run`"),
+    ("### 7.1 ", "### 7.2 ",
+     "followed by one blank line and a second line that names the script, in "
+     "ASCII: ```text Final run: {\"script\": \"<path>\"} ```"),
+    ("### 7.1 ", "### 7.2 ",
+     "and so does a `FINAL_RUN` line (#273)."),
+    ("### 7.1 ", "### 7.2 ",
+     "The second line is valid when exactly one blank line stands before it, "
+     "it is in ASCII,"),
+    ("### 7.6 ", "### 7.7 ",
+     "| `final-run` | The Developer allows one more final run (#273) |"),
+    ("### 7.6 ", "### 7.7 ",
+     "No other kind takes `--ci-exception`, and only `final-run` also takes "
+     "`--head`."),
+    ("### 7.6 ", "### 7.7 ",
+     "The permission ends with the next result of a final run, whatever "
+     "script it names, and it never lets `pr merge` go on."),
+    ("### 7.6 ", "### 7.7 ",
+     "`task-approval`, `hold-release`, `ci-exception`, and `final-run` are "
+     "*records*, as standing instructions are:"),
+    ("### 7.9 ", "### 7.10 ",
+     "(4) otherwise needed. A pass at a commit that the local repository "
+     "does not have does not count for rule 3, and the commit is not "
+     "fetched. A failed Git call makes the run needed"),
+    ("### 7.10 ", "## 8. ",
+     "- **When.** After the CI entries are handled, the Implementer runs `pr "
+     "final-run` as soon as `merge_blockers` lists a `final_run` entry with "
+     "the `flag` `null`"),
+    ("### 7.10 ", "## 8. ",
+     "- **With a moved base.** An update needs the conditions of “Moved "
+     "base” below. Without a result, the run comes first when CI has passed"),
+    ("### 7.10 ", "## 8. ",
+     "the Implementer reports “approved at `<full-sha>`, final run under "
+     "way” before the run starts,"),
+    ("### 7.10 ", "## 8. ",
+     "It records the answer as a `final-run` or a `ci-exception` decision "
+     "(§7.6). Neither is an instruction to merge."),
+    ("### 7.10 ", "## 8. ",
+     "When the error of the command says that the script failed, it treats "
+     "the run as failed,"),
+    ("### 7.10 ", "## 8. ",
+     "On `script_missing`, when the base branch has the script, the update "
+     "comes first once its conditions hold,"),
+    ("### 7.10 ", "## 8. ",
+     "`pr rerun` is never used for a final run,"),
+    ("## 9. ", "## 10. ",
+     "\"final_run\": { \"script\": \"scripts/final-run\","),
+    ("### 10.2 ", "### 10.3 ",
+     "`already_running`, another `pr local-ci` or `pr final-run` for the PR "
+     "is still going (#273)."),
+    ("### 10.2 ", "### 10.3 ",
+     "for a `final-run`, the line `Final run permission:` in that place, "
+     "from `--head` (#273);"),
+    ("### 10.2 ", "### 10.3 ",
+     "`final-run` in each case of §7.6);"),
+    ("### 10.2 ", "### 10.3 ",
+     "a final run is needed and has not passed, and no permission of the "
+     "Developer covers that (exit 4, §7.9, #273);"),
+    ("### 10.2 ", "### 10.3 ",
+     "`local_ci` (#236), `final_run` (#273), capabilities,"),
+    ("## 14. ", "## 15. ",
+     "and `pr final-run` is not run again when its script failed (#273) |"),
 )
 DOCUMENTS = {
     "docs/events.md": (

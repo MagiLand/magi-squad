@@ -13,7 +13,7 @@ from .forge import (
     Comment, Evidence, ReviewState, Snapshot, requested_state, visible,
 )
 from .initialization import (
-    MagiSquadError, Configuration, Worktree, decode_json,
+    MagiSquadError, Configuration, Worktree, decode_json, validate_script,
 )
 
 PROTOCOL_VERSION = "0.5.0"
@@ -629,6 +629,21 @@ def decision_record(
     return match["kind"], match["recommendation"], None
 
 
+def read_final_run_script(body: str) -> str:
+    """The script that a ``FINAL_RUN`` comment names (§7.1, #273): in ASCII,
+    after exactly one blank line, and a path that §9 allows."""
+    blank, _, rest = body.partition("\n")[2].partition("\n")
+    if blank or not rest.startswith(FINAL_RUN):
+        raise MagiSquadError(
+            f"one blank line and then the line {FINAL_RUN.rstrip(': ')!r}"
+            " must follow the first line")
+    if not first_line(rest).isascii():
+        raise MagiSquadError(
+            f"the line {FINAL_RUN.rstrip(': ')!r} is not in ASCII")
+    return validate_script(
+        read_second_line(body, FINAL_RUN, "script"), "script")
+
+
 def read_second_line(body: str, start: str, field: str) -> str:
     """The value of the JSON object with the one string ``field`` that
     follows ``start`` in the next line of ``body`` that has text (#273)."""
@@ -1147,7 +1162,7 @@ def derive(
         elif parsed and parsed.kind == "final_run":
             # Like a local CI result, only merge_blockers reads it (#273).
             try:
-                script = read_second_line(comment.body, FINAL_RUN, "script")
+                script = read_final_run_script(comment.body)
             except MagiSquadError as error:
                 diagnostic("malformed", comment, str(error))
                 continue

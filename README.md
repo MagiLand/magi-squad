@@ -363,9 +363,10 @@ does one that changes the script itself. The result still counts after a moved
 base was merged into the approved commit. After a failure that the change did
 not cause, you decide: one more run, or the merge without a pass. An interrupted
 run is repeated without asking you, and the report of the approval names it. As
-with `local_ci`, the script runs with your access, and only the four token
-variables are removed. Before you go back to an older CLI, remove `final_run`
-from the configuration.
+with `local_ci`, the script runs with your access. Of its environment, only the
+four token variables and the variables that point Git at another repository,
+such as `GIT_DIR`, are removed. Before you go back to an older CLI, remove
+`final_run` from the configuration.
 
 ## Upgrade from Agent Squad
 
