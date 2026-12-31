@@ -489,6 +489,24 @@ class WaitFreeTests(CoordinatorFixture, unittest.TestCase):
         self.assertEqual((waited, self.states(result)), (
             0, {ALFA: ("working", False), BRAVO: ("idle", True)}))
 
+    def test_an_issue_that_starts_while_it_waits(self) -> None:
+        """The answer does not call its Implementer free."""
+        self.f.herdr_settings(implementers=[
+            self.agent(ALFA), self.agent(BRAVO, status="idle")])
+
+        def on_sleep() -> None:
+            if len(clock.sleeps) == 1:
+                self.start(1, "--to", BRAVO)
+
+        clock = FakeClock(on_sleep)
+        with patch.object(inbox, "time", clock):
+            result = self.here("inbox", "--wait-free", "4")
+        self.assertEqual((clock.now, self.states(result)), (
+            4, {ALFA: ("working", False), BRAVO: ("idle", False)}))
+        self.assertEqual(
+            [[i["issue"] for i in e["issues"]]
+             for e in result["implementers"]], [[], [1]])
+
     def test_a_herdr_call_ends_with_the_time(self) -> None:
         """A call that hangs does not hold the command longer."""
         self.running(ALFA)

@@ -60,7 +60,7 @@ def launch(repository: Repository, agent_args: tuple[str, ...]) -> dict:
                     f" {agent.state} already, in the Herdr session"
                     f" {found.session.name}; a repository has one"
                 )
-        if found.unread is not None and found.session != session:
+        if found.unread is not None:
             unread.append(
                 {"session": found.session.name, "reason": found.unread})
     if agents_of(client, session).named(entry.agent_name) is not None:
