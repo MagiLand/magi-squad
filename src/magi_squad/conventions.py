@@ -1021,8 +1021,16 @@ def derive(
     base_tip: str,
     dirty: bool = False,
     reviewer_live: bool = False,
+    updates: (
+        Callable[[str], tuple[list[dict[str, str]], str | None]] | None
+    ) = None,
 ) -> dict:
-    """Reconstruct all §7.9 facts without reading or writing protocol files."""
+    """Reconstruct all §7.9 facts without reading or writing protocol files.
+
+    ``updates`` finds the base updates from a reviewed commit to the head, or
+    why there are none (§7.10, #250). Without it, an approval counts only at
+    the commit that was reviewed.
+    """
     pr = snapshot.pr
     diagnostics = []
     implementer = config.implementer.forge_account.casefold()
@@ -1559,6 +1567,13 @@ def derive(
         "latest review was dismissed on the forge" if approving_state
         else f"forge review state is not {snapshot.approved_state_label}"
     )
+    carried: list[dict[str, str]] = []
+    not_carried = None
+    if (
+        updates is not None and latest and latest["verdict"] == "approved"
+        and latest["commit_id"] != pr.head
+    ):
+        carried, not_carried = updates(latest["commit_id"])
     approval_reasons = []
     conditions = [
         (
@@ -1566,7 +1581,8 @@ def derive(
             "latest tagged review is not approved",
         ),
         (
-            latest is not None and latest["commit_id"] == pr.head,
+            latest is not None
+            and (latest["commit_id"] == pr.head or bool(carried)),
             "latest review is not at the PR head",
         ),
         (
@@ -1704,7 +1720,13 @@ def derive(
             "automatic_extension_available": extension_available,
         },
         "gates": gates,
-        "approval": {"approved": approved, "reasons": approval_reasons},
+        "approval": {
+            "approved": approved,
+            "reasons": approval_reasons,
+            "reviewed_head": latest["commit_id"] if approved else None,
+            "base_updates": carried if approved else [],
+            "not_carried": not_carried,
+        },
         "worktrees": [
             {"path": str(w.root), "head": w.head, "branch": w.branch}
             for w in worktrees
@@ -1753,16 +1775,21 @@ def review_blockers(state: dict) -> list[dict]:
             "Developer review and explicit --accept-merge-hold required",
             "--accept-merge-hold" if hold["released"] else None,
         ))
-    if state["reviews"] and (
-        state["target"]["base_tip"] != state["reviews"][-1]["base"]
+    target = state["target"]
+    latest = state["reviews"][-1] if state["reviews"] else None
+    # The review's own base decides at the head that it reviewed. At any
+    # other head the merge-base does: it is the tip once the head contains it.
+    if latest and target["base_tip"] != (
+        latest["base"] if latest["head"] == target["head"]
+        else target["base"]
     ):
         # No flag, although --accept-moved-base accepts it: no record says
         # that the Developer did.
         found.append(blocker(
             "base_moved",
             "base branch moved since the approving review; merge the base"
-            " into the PR branch and review the new head, or ask the"
-            " Developer for explicit --accept-moved-base"
+            " into the PR branch, or ask the Developer for explicit"
+            " --accept-moved-base"
         ))
     return found
 
@@ -1819,8 +1846,10 @@ def ci_blockers(state: dict, ci: dict, pr_checks: str | None) -> list[dict]:
             for result in (results or [None]) if result in ("skipped", None)
         ]
     local = state["local_ci"]
+    # What a review said about a local pass holds only at the head that it
+    # reviewed: nothing else would test a base update (#250).
     local_pass = bool(
-        accepts_local and local and local["result"]
+        accepts_local and latest["head"] == head and local and local["result"]
         and local["result"]["result"] == "passed"
         and summary == "pending" and not any(c["running"] for c in checks)
     )

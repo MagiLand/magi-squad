@@ -37,8 +37,8 @@ from .commands import (
 from .conventions import render_line
 from .forge import Check, Forge, PullRequest, visible
 from .initialization import (
-    MagiSquadError, GateError, LocalCIConfiguration, Repository,
-    contains, list_worktrees, run_git,
+    FETCHED_HISTORY, MagiSquadError, GateError, LocalCIConfiguration,
+    Repository, contains, list_worktrees, run_git,
 )
 from .merging import owned_implementation
 
@@ -88,9 +88,7 @@ def plain_git(start: Path) -> Iterator[dict[str, str]]:
             os.environ.pop(name, None)
         os.environ.update({
             "PATH": search_path(start),
-            "GIT_NO_REPLACE_OBJECTS": "1",
-            # A path that cannot exist: Git comments on a file that does.
-            "GIT_GRAFT_FILE": f"{os.devnull}/none",
+            **FETCHED_HISTORY,
         })
         os.environ.update(without_hooks(start, os.environ))
         yield script

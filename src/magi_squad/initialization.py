@@ -502,6 +502,15 @@ def string_list(value: object, label: str) -> tuple[str, ...]:
     )
 
 
+# Git then reads each commit as it was fetched: a replacement ref or a graft
+# of the local repository shows it another commit than the one an ID names.
+# The graft file cannot exist: Git comments on one that does.
+FETCHED_HISTORY = {
+    "GIT_NO_REPLACE_OBJECTS": "1",
+    "GIT_GRAFT_FILE": f"{os.devnull}/none",
+}
+
+
 def local_git_environment() -> dict[str, str]:
     """The environment of a Git process that must not reach a remote.
 

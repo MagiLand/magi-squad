@@ -646,6 +646,10 @@ class ReviewPostContract:
         expected["outputs"]["status --pr"]["budget"].update(
             extension_step=shape(3),
             automatic_extension_available=shape(True))
+        # #250 added three keys to the approval.
+        expected["outputs"]["status --pr"]["approval"].update(
+            reviewed_head=shape("commit"), base_updates=shape([]),
+            not_carried=shape(None))
         # #254 changed how the Implementers' session is searched.
         forge, herdr = expected["calls"]
         expected["calls"] = [with_the_checks_read_of_272(forge),

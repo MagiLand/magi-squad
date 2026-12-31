@@ -47,6 +47,10 @@ _Avoid_: retry, re-trigger
 A review that may begin while the head's checks are still pending, by the repository's setting or by the Developer's recorded permission for that head. The merge still waits for the checks, for an accepted local CI run, or for the Developer's recorded permission to merge without them.
 _Avoid_: parallel review, optimistic review
 
+**Base update**:
+A head that only merges the moved base branch into an approved head, or into another base update of it, without a conflict in Git's text merge. The approval counts there too, without a new review, and the merge waits for the CI checks at the new head.
+_Avoid_: rebase, sync, branch refresh
+
 **Local CI run**:
 A run of the repository's own check script on the Developer's machine, at the exact head of a pull request, which may stand in for checks that no runner has taken.
 _Avoid_: local tests, CI bypass

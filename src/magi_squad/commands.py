@@ -11,6 +11,8 @@ from pathlib import Path
 import re
 import secrets
 import stat
+import subprocess
+import tempfile
 import time
 from typing import TypeVar
 
@@ -33,6 +35,7 @@ from .conventions import (
     MERGE_WITHDRAWAL,
     PREFIXES,
     RECOMMENDATIONS,
+    SHA,
     allocate_id,
     ci_blockers,
     ci_entries,
@@ -91,6 +94,7 @@ from .forge import (
     visible,
 )
 from .initialization import (
+    FETCHED_HISTORY,
     MagiSquadError,
     GateError,
     Repository,
@@ -133,10 +137,11 @@ def read_file(path: str) -> str:
 
 
 def is_ancestor(root: Path, earlier: str, later: str) -> bool:
-    return (
-        run_git(root, "merge-base", "--is-ancestor", earlier, later).returncode
-        == 0
-    )
+    """Whether the fetched history, without local replacements, says so."""
+    return run_git(
+        root, "merge-base", "--is-ancestor", earlier, later,
+        environment={**os.environ, **FETCHED_HISTORY},
+    ).returncode == 0
 
 
 def review_base(repository: Repository, pr: PullRequest) -> tuple[str, str]:
@@ -160,7 +165,138 @@ def review_base(repository: Repository, pr: PullRequest) -> tuple[str, str]:
     )
     # The forge's PR base SHA can lag behind the branch. Ancestry and the
     # review target use the fetched tip, not that informational snapshot.
-    return tip, git_output(repository.root, "merge-base", tip, pr.head)
+    # A commit that is replaced only locally must not hide that the base moved.
+    found = run_git(
+        repository.root, "merge-base", tip, pr.head,
+        environment={**os.environ, **FETCHED_HISTORY})
+    if found.returncode:
+        raise MagiSquadError(found.stderr.strip() or found.stdout.strip())
+    return tip, found.stdout.strip()
+
+
+def bare_git(
+    folder: Path, objects: Path, object_format: str,
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    """Make ``folder`` an empty bare repository that borrows ``objects``, and
+    return what runs Git in it with nothing but Git's own defaults.
+
+    No setting, attribute, merge driver, template, or replaced commit of the
+    repository, the user, or the system reaches it, and Git writes only
+    below ``folder`` (#250).
+    """
+    environment = {
+        name: value for name, value in os.environ.items()
+        if not name.startswith("GIT_")
+    }
+    environment.update(
+        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1",
+        GIT_ATTR_NOSYSTEM="1", GIT_CONFIG_COUNT="1",
+        # The user's attributes file has a default place without a setting.
+        GIT_CONFIG_KEY_0="core.attributesFile",
+        GIT_CONFIG_VALUE_0=os.devnull,
+    )
+
+    def git(*arguments: str) -> subprocess.CompletedProcess[str]:
+        done = run_git(folder, *arguments, environment=environment)
+        if done.returncode and not done.stderr.strip():
+            done.stderr = f"git {arguments[0]} exited {done.returncode}"
+        return done
+
+    made = git("init", "--quiet", "--bare", "--template=",
+               f"--object-format={object_format}")
+    if made.returncode:
+        raise MagiSquadError(made.stderr.strip())
+    (folder / "objects/info/alternates").write_bytes(
+        os.fsencode(objects) + b"\n")
+    return git
+
+
+def base_updates(
+    repository: Repository, reviewed: str, head: str, tip: str,
+) -> tuple[list[dict[str, str]], str | None]:
+    """The base updates from the ``reviewed`` commit to ``head``, oldest
+    first, or no list and one sentence that names the first commit, seen
+    from the head, that is no base update, and why (§7.10, #250).
+
+    ``tip`` is the fetched base tip. A question that Git cannot answer
+    leaves the commit no base update; it never raises.
+    """
+    if repository.configuration.pr_checks == "none":
+        return [], (
+            f'{head} is no base update: with "pr_checks": "none" in the'
+            " configuration, no check would test the merged code"
+        )
+    found: list[dict[str, str]] = []
+    commit = head
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="magi-squad-merge-", ignore_cleanup_errors=True,
+        ) as folder:
+            git = bare_git(
+                Path(folder), repository.common / "objects",
+                "sha1" if len(head) == 40 else "sha256",
+            )
+            while commit != reviewed:
+                first, second = updated_from(git, commit, reviewed, tip)
+                found.append({"head": commit, "base": second})
+                commit = first
+    except (MagiSquadError, OSError) as error:
+        reason = " ".join(str(error).split())
+        return [], f"{commit} is no base update: {reason}"
+    return found[::-1], None
+
+
+def updated_from(
+    git: Callable[..., subprocess.CompletedProcess[str]],
+    commit: str, reviewed: str, tip: str,
+) -> tuple[str, str]:
+    """The two parents of ``commit`` when it only merges a commit of the
+    base branch into the first one; MagiSquadError with the reason when it
+    does not, or when Git cannot tell."""
+    def ancestor(earlier: str, later: str) -> bool:
+        done = git("merge-base", "--is-ancestor", earlier, later)
+        if done.returncode not in (0, 1):
+            raise MagiSquadError(done.stderr)
+        return done.returncode == 0
+
+    def answer(*arguments: str) -> str:
+        done = git(*arguments)
+        if done.returncode:
+            raise MagiSquadError(done.stderr)
+        return done.stdout.strip()
+
+    if not ancestor(reviewed, commit):
+        raise MagiSquadError(
+            f"it does not contain the reviewed commit {reviewed}")
+    named, *parents = answer(
+        "rev-list", "--parents", "--max-count=1", commit).split() or [""]
+    if named != commit or any(
+        re.fullmatch(SHA, parent) is None or len(parent) != len(commit)
+        for parent in parents
+    ):
+        raise MagiSquadError("Git gave no full record of its parents")
+    if len(parents) != 2:
+        raise MagiSquadError(
+            f"it has {len(parents)} parent{'s' * (len(parents) != 1)}, not"
+            " two")
+    first, second = parents
+    if not ancestor(second, tip):
+        raise MagiSquadError(
+            f"it merges {second}, which is not on the base branch")
+    merged = git("merge-tree", "--write-tree", "--no-messages", first, second)
+    if merged.returncode == 1:
+        raise MagiSquadError(
+            "its parents do not merge without a conflict in Git's text merge")
+    tree = merged.stdout.strip()
+    if merged.returncode or re.fullmatch(SHA, tree) is None:
+        # A Git older than 2.38 has no --write-tree.
+        raise MagiSquadError(
+            "Git cannot compute the merge of its parents, which needs Git"
+            f" 2.38 or later: {merged.stderr}")
+    if answer("rev-parse", "--verify", f"{commit}^{{tree}}") != tree:
+        raise MagiSquadError(
+            "its content differs from Git's text merge of its parents")
+    return first, second
 
 
 def state_for(
@@ -225,6 +361,8 @@ def state_for(
         base_tip=tip,
         dirty=dirty,
         reviewer_live=live,
+        updates=lambda reviewed: base_updates(
+            repository, reviewed, pr.head, tip),
     )
     return {**state, "paths": workflow_paths(repository, pr=pr.number)}
 
