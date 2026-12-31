@@ -544,9 +544,12 @@ class LaunchClosesContract:
         self.f.herdr_settings(start_failure=True)
         error = self.launch(expected=1)["error"]
         today, _, added = error.partition("; closed Reviewers")
+        # Only the end changes: the path before it can contain "w1" too.
+        expected = (alone.removesuffix("workspace=w1 pane=w1:p1")
+                    + "workspace=w4 pane=w4:p1")
         self.assertEqual(
             today.replace(f"reviewer-pr1-{third[:7]}", "<name>"),
-            alone.replace(first["name"], "<name>").replace("w1", "w4"))
+            expected.replace(first["name"], "<name>"))
         self.assertEqual(
             added, f" of other heads: {second['name']}; left Reviewers of"
             f" other heads: {first['name']} ({reason})")
