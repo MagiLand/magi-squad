@@ -25,7 +25,9 @@ from unittest.mock import patch
 
 from tests._support import PROJECT_ROOT, add_src_to_path
 from tests.forge_support import ForgeFixture, ForgejoFixture, is_write
+from tests.integration.test_base_updates import COMPUTES_MERGES
 from tests.integration.test_ci_checks import check_run, forgejo_status
+from tests.integration.test_events import git_version
 
 add_src_to_path()
 
@@ -180,6 +182,8 @@ class FinalRunContract:
 
     def update(self) -> str:
         """Move the base, and merge it into the approved head."""
+        if not COMPUTES_MERGES:
+            self.skipTest("Git before 2.38 carries no approval over")
         self.move()
         self.f.git("merge", "--no-edit", "main", cwd=self.f.worktree)
         return self.push()
@@ -715,12 +719,14 @@ class FinalRunContract:
         beside = f.git("commit-tree", tree, "-m", "test: beside", cwd=origin)
         self.assertTrue(is_local_ancestor(partial, parent, head))
         self.assertFalse(is_local_ancestor(partial, head, parent))
-        self.assertFalse(is_local_ancestor(partial, beside, head))
-        self.assertEqual(subprocess.run(
-            ["git", "cat-file", "--batch-check"], cwd=partial, shell=False,
-            check=True, input=beside, capture_output=True, text=True,
-            env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
-        ).stdout, f"{beside} missing\n")
+        # An earlier Git tries to fetch it and is refused, which is an error.
+        if git_version() >= (2, 45):
+            self.assertFalse(is_local_ancestor(partial, beside, head))
+            self.assertEqual(subprocess.run(
+                ["git", "cat-file", "--batch-check"], cwd=partial,
+                shell=False, check=True, input=beside, capture_output=True,
+                text=True, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"},
+            ).stdout, f"{beside} missing\n")
         with self.assertRaisesRegex(MagiSquadError, "cannot read the commit"):
             is_local_ancestor(origin, tree, head)
         damaged = origin / ".git/objects" / beside[:2] / beside[2:]
@@ -1278,9 +1284,14 @@ class ScriptTests(unittest.TestCase):
                     self.assertIn("exit 7", result.stdout)
 
     def test_no_inherited_python_setting_replaces_the_runner(self) -> None:
-        for name, value in (("PYTHON", "python3 -V"), ("PYTHON", "true"),
-                            ("PYTHONOPTIMIZE", "1")):
-            with self.subTest(name=name, value=value), \
+        # A byte that is no text, in the setting or in another variable.
+        byte = os.fsdecode(b"\xff")
+        for name, value, other in (
+            ("PYTHON", "python3 -V", ""), ("PYTHON", "true", ""),
+            ("PYTHON", "python3 -V", byte), ("PYTHON", f"true {byte}", ""),
+            ("PYTHONOPTIMIZE", "1", ""), ("PYTHONOPTIMIZE", "1", byte),
+        ):
+            with self.subTest(name=name, value=value, other=other), \
                     tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
                 script = self.copy(root, "")
@@ -1290,18 +1301,30 @@ class ScriptTests(unittest.TestCase):
                     "sys.argv[1:]))\nassert False, 'a failing test'\n")
                 (root / "uv").write_text(
                     '#!/bin/sh\n[ "$1" = venv ] || exit 0\n'
-                    "mkdir -p .venv/bin\n"
-                    f"printf '#!/bin/sh\\nexec {sys.executable} \"$@\"\\n'"
-                    " > .venv/bin/python\nchmod +x .venv/bin/python\n")
+                    'mkdir -p .venv/bin\nln -s "$RUNNER" .venv/bin/python\n')
                 (root / "uv").chmod(0o755)
                 result = subprocess.run(
                     [str(script)], cwd=root, shell=False, check=False,
                     capture_output=True, text=True, env={
-                        **os.environ, name: value,
+                        **os.environ, name: value, "A_TEXT": other,
+                        "LC_ALL": "en_US.UTF-8", "RUNNER": sys.executable,
                         "PATH": f"{root}:{os.environ['PATH']}"})
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertIn("a failing test", result.stderr)
                 self.assertEqual((root / "repo/ran").read_text(), "--jobs 6")
+
+    def test_it_stops_when_the_settings_cannot_be_listed(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            script = self.copy(root, ": > ran")
+            (root / "sed").write_text("#!/bin/sh\nexit 1\n")
+            (root / "sed").chmod(0o755)
+            result = subprocess.run(
+                [str(script)], cwd=root, shell=False, check=False,
+                capture_output=True, env={
+                    **os.environ, "PATH": f"{root}:{os.environ['PATH']}"})
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse((root / "repo/ran").exists())
 
     def test_a_relative_call_stays_in_its_repository(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

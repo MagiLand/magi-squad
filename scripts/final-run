@@ -10,8 +10,12 @@ fi
 # failure, and CDPATH could lead to another folder.
 unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES CDPATH
 # PYTHON would replace the interpreter that "make venv" installs, and the
-# interpreter's own settings can change what a test checks.
-for name in $(env | sed -n 's/^\(PYTHON[A-Z0-9_]*\)=.*/\1/p'); do
+# interpreter's own settings can change what a test checks. A value may hold
+# bytes that are no text, which sed accepts only in the C locale. The script
+# ends when sed fails, which it would not do for a list inside "for".
+unset PYTHON
+names=$(env | LC_ALL=C sed -n 's/^\(PYTHON[A-Z0-9_]*\)=.*/\1/p')
+for name in $names; do
   unset "$name"
 done
 cd -- "$(dirname -- "$0")/.."
