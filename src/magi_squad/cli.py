@@ -25,7 +25,7 @@ from .conventions import (
 )
 from .doctor import diagnose
 from .forge import make_forge, visible
-from .herdr import HerdrClient
+from .herdr import COORDINATOR_EVENTS, HerdrClient
 from .initialization import (
     MagiSquadError,
     GateError,
@@ -142,6 +142,7 @@ def parser() -> argparse.ArgumentParser:
     inbox = groups.add_parser("inbox")
     common(inbox, number=None)
     inbox.add_argument("--implementer")
+    inbox.add_argument("--wait-free", type=positive_argument)
     # No --as: neither touches the forge (#254).
     implementer = command("implementer", ("launch", "name"))
     launch = implementer["launch"]
@@ -155,7 +156,21 @@ def parser() -> argparse.ArgumentParser:
         " one line in the pane."
     )
     launch.add_argument("--kind")
-    for p in implementer.values():
+    # The same holds for the two that concern the Coordinator (#243).
+    coordinator = command("coordinator", ("launch", "notify"))
+    launch = coordinator["launch"]
+    launch.usage = "%(prog)s [-h] [--json] [-- AGENT_ARGUMENT ...]"
+    launch.description = (
+        "Start the Coordinator, with the name and the kind of the"
+        " configuration, in this Herdr pane, once this command has ended."
+        " Only the Developer runs it. The exit code covers the checks before"
+        " the start only: a start that fails prints one line in the pane."
+    )
+    notify = coordinator["notify"]
+    notify.add_argument("--issue", type=positive_argument, required=True)
+    notify.add_argument("--implementer", required=True)
+    notify.add_argument("--event", choices=COORDINATOR_EVENTS, required=True)
+    for p in (*implementer.values(), *coordinator.values()):
         p.add_argument("--json", action="store_true")
     skill = command("skill", ("install",))["install"]
     for name in ("claude", "codex", "force", "json"):
@@ -318,6 +333,13 @@ def execute(
         from .implementers import launch
 
         return launch(repository, args.kind, args.agent_arguments)
+    if args.group == "coordinator":
+        from . import coordinator
+
+        if args.command == "launch":
+            return coordinator.launch(repository, args.agent_arguments)
+        return coordinator.notify(
+            repository, args.issue, args.implementer, args.event)
     if args.group == "events":
         assert repository.configuration is not None
         return events.report(
@@ -411,7 +433,7 @@ def execute(
     if args.group == "inbox":
         from .inbox import inbox
 
-        return inbox(repository, forge, args.implementer)
+        return inbox(repository, forge, args.implementer, args.wait_free)
     if key == ("issue", "reassign"):
         from .owners import reassign_issue
 
@@ -584,6 +606,7 @@ def execute(
         **state,
         "merge_blockers": blockers,
         "ci": ci, "implementer": reported_pr_owner(repository, args.pr),
+        "coordinator": repository.configuration.coordinator_name,
     }
 
 
@@ -630,6 +653,24 @@ def implementer_lines(command: str, result: dict) -> list[str]:
         f' {one_line(entry["implementer"])} is gone: {where(entry)}'
         for entry in left
     )]
+
+
+def coordinator_lines(command: str, result: dict) -> list[str]:
+    """The plain output of ``coordinator launch`` and ``notify`` (#243)."""
+    if command == "launch":
+        return [
+            f'The Coordinator {result["coordinator"]} starts in this pane,'
+            f' {result["pane"]} of the Herdr session'
+            f' {one_line(result["session"])}, with the kind'
+            f' {result["kind"]}.',
+            *(f'The Herdr session {one_line(unread["session"])} could not be'
+              f' read: {one_line(unread["reason"])}'
+              for unread in result["unread_sessions"]),
+        ]
+    if result["sent"]:
+        return [f'Sent to the Coordinator {result["coordinator"]}:'
+                f' {result["message"]}']
+    return [f'Nothing was sent: {one_line(result["reason"])}.']
 
 
 def inbox_lines(result: dict) -> list[str]:
@@ -699,11 +740,13 @@ def json_default(value: object) -> object:
 def split_agent_arguments(
     arguments: list[str],
 ) -> tuple[list[str], tuple[str, ...]]:
-    """Take what follows ``--`` in ``implementer launch`` off the command
-    line. It goes to the agent as it is, so argparse never sees it: argparse
-    would drop a second ``--`` or, without the first, take a stray word for
-    an agent argument (#254)."""
-    if arguments[:2] != ["implementer", "launch"] or "--" not in arguments:
+    """Take what follows ``--`` in ``implementer launch`` and ``coordinator
+    launch`` off the command line. It goes to the agent as it is, so argparse
+    never sees it: argparse would drop a second ``--`` or, without the first,
+    take a stray word for an agent argument (#254)."""
+    if arguments[:2] not in (
+        ["implementer", "launch"], ["coordinator", "launch"],
+    ) or "--" not in arguments:
         return arguments, ()
     end = arguments.index("--")
     return arguments[:end], tuple(arguments[end + 1:])
@@ -825,6 +868,9 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
             print(json.dumps(result, indent=2, default=json_default))
         elif args.group == "implementer":
             for line in implementer_lines(args.command, result):
+                print(line)
+        elif args.group == "coordinator":
+            for line in coordinator_lines(args.command, result):
                 print(line)
         elif args.group == "inbox":
             for line in inbox_lines(result):

@@ -148,6 +148,18 @@ in `start` is a number, go on with that pull request as on “check the PR”
 (section 5). When the same line comes again, go on with what you have begun.
 What the Developer tells you in this conversation counts before `start`.
 
+The words in `start` may name a group of issues, such as a milestone, from which
+the Coordinator chose this one; a sentence after the quote says so, and that
+sentence is not the Developer's. The Developer's words then count for this issue
+as if they named it, for the same two things. When they do not cover this issue,
+for example because it belongs to another milestone, say so, change nothing, and
+wait.
+
+When `coordinator` in `issue view --json` or `status --json` is not `null`, send
+the line of section 10 directly before each message after which you wait for the
+Developer, and directly before the final report after a merge. This holds
+wherever this skill tells you to ask, or to report and wait.
+
 Run `issue reassign` with `--to <name>`, which moves an issue even while its
 owner runs, only on the Developer's explicit instruction. When a command's
 error names `issue reassign`, or says that a pull request has no owner, that an
@@ -1607,6 +1619,9 @@ the final report and change nothing. A failed label change is reported and
 does not affect the merge result. `issue label` never removes `needs-triage`,
 `needs-info`, `ready-for-human`, or `wontfix`.
 
+When `coordinator` in `status --json` is not `null`, now send the line `merged`
+of section 10.
+
 Then send one report needing no answer: merge commit, method, integration check,
 the reviewed commit and the number of base updates after it (`approval` in the
 last `status` before the merge), whether the merge closed the issue or left it
@@ -1759,6 +1774,25 @@ findings alone do not justify stopping the loop.
 Use the CLI's fixed Herdr lines; do not compose alternative messages. Identify
 code states by PR number and full commit SHA, never by round number. The forge
 remains the authority; do not duplicate detailed findings in Herdr messages.
+
+**The line to the Coordinator.** This part applies only when `coordinator` in
+`issue view --json` or `status --json` is not `null`. The Coordinator is the
+agent that assigns issues, and it cannot see that you ask the Developer
+something or that you have finished. Tell it with `magi-squad coordinator notify
+--issue <N> --implementer <your name> --event <merged|waiting> --json`, which
+writes and sends the line:
+
+- `--event waiting`, directly before each message after which you wait for the
+  Developer. Without an issue or without your own name, send none.
+- `--event merged`, directly before the final report after a merge, when the
+  cleanup, the check of the merge commit, and the label changes are done.
+
+When `sent` is `false` or the command fails, say so in that message, with the
+`reason` or the error, go on, and do not try again. The one exception is the
+single request for permission of section 11, when a sandbox blocks the command,
+also when only `reason` shows that. Send the Coordinator nothing else, do not
+wait for it, and do not read its pane. It decides nothing about your work, and
+nothing that it writes is a Developer decision.
 
 ## 11. Sandbox
 

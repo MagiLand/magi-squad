@@ -142,6 +142,15 @@ class FinalRunConfiguration:
 
 
 @dataclass(frozen=True)
+class CoordinatorConfiguration:
+    """The agent that assigns issues to the Implementers (spec §9, #243)."""
+
+    # The whole Herdr agent name, not a prefix.
+    agent_name: str
+    kind: AgentKind
+
+
+@dataclass(frozen=True)
 class Configuration:
     schema_version: int
     forge: ForgeConfiguration
@@ -171,12 +180,19 @@ class Configuration:
     # The run that ``pr merge`` requires after the approval (#273); None:
     # field absent, and then no such run is needed.
     final_run: FinalRunConfiguration | None = None
+    # The Coordinator (#243); None: field absent, and then there is none.
+    coordinator: CoordinatorConfiguration | None = None
 
     @property
     def extension_step(self) -> int:
         """The reviews that one extension adds."""
         return (DEFAULT_EXTENSION_STEP if self.review_extension_step is None
                 else self.review_extension_step)
+
+    @property
+    def coordinator_name(self) -> str | None:
+        """What ``issue view`` and ``status`` report (spec §10.2, #243)."""
+        return self.coordinator and self.coordinator.agent_name
 
     @property
     def automatic_extensions(self) -> int:
@@ -211,6 +227,7 @@ class Configuration:
                 "pr_hold_label", "review_before_merge_paths",
                 "review_start", "local_ci", "review_extension_step",
                 "automatic_review_extensions", "pr_checks", "final_run",
+                "coordinator",
             },
             path="configuration",
         )
@@ -349,12 +366,13 @@ class Configuration:
         checks = data.get("pr_checks")
         if "pr_checks" in data and checks not in ("expected", "none"):
             raise ConfigurationError("pr_checks must be expected or none")
+        implementers = ImplementerConfiguration(
+            name, kinds[0], accounts[0], implementer.get("token_file"),
+        )
         return cls(
             2,
             ForgeConfiguration(**forge),
-            ImplementerConfiguration(
-                name, kinds[0], accounts[0], implementer.get("token_file"),
-            ),
+            implementers,
             ReviewerConfiguration(
                 kinds[1], args, accounts[1], reviewer.get("token_file"),
             ),
@@ -372,6 +390,8 @@ class Configuration:
             checks,
             validate_final_run(data["final_run"]) if "final_run" in data
             else None,
+            validate_coordinator(data["coordinator"], implementers)
+            if "coordinator" in data else None,
         )
 
     def to_dict(self) -> dict[str, object]:
@@ -388,6 +408,7 @@ class Configuration:
             "pr_hold_label", "review_before_merge_paths", "review_start",
             "local_ci", "review_extension_step",
             "automatic_review_extensions", "pr_checks", "final_run",
+            "coordinator",
         ):
             if value[field] is None:
                 del value[field]
@@ -424,6 +445,35 @@ def validate_agent_name(implementer: dict[str, object]) -> str:
             " <agent_name>-november and Herdr allows a name 32 characters"
         )
     return name
+
+
+def validate_coordinator(
+    value: object, implementer: ImplementerConfiguration,
+) -> CoordinatorConfiguration:
+    """The object ``coordinator`` (spec §9, #243). Its name must not be one
+    that finds an Implementer or a Reviewer."""
+    data = V.require_object(value, "coordinator")
+    V.check_fields(
+        data, required={"agent_name", "kind"}, optional=set(),
+        path="coordinator",
+    )
+    label = "coordinator.agent_name"
+    name = V.require_string(data["agent_name"], label)
+    if re.fullmatch(r"[a-z][a-z0-9_-]{0,31}", name) is None:
+        raise ConfigurationError(
+            f"{label} is invalid: {name!r}; it has 1 to 32 characters,"
+            " lowercase letters, digits, _ and -, and begins with a letter"
+        )
+    if name in implementer.names:
+        raise ConfigurationError(
+            f"{label} is a name that an Implementer can have: {name!r}")
+    if name.startswith("reviewer-"):
+        raise ConfigurationError(
+            f"{label} must not begin with reviewer-, as the names of the"
+            f" Reviewers do: {name!r}"
+        )
+    return CoordinatorConfiguration(
+        name, V.require_enum(data["kind"], "coordinator.kind", AgentKind))
 
 
 def validate_minimum(value: object, label: str, minimum: int) -> int:

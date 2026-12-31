@@ -7,6 +7,8 @@ from each pull request as ``status`` reads it, and from Herdr.
 
 from __future__ import annotations
 
+import time
+
 from .commands import state_for
 from .forge import Forge
 from .herdr import (
@@ -38,14 +40,18 @@ WAITS_FOR = {
 # The state that is shown when several sessions hold an agent of one name:
 # the first one that any of them has.
 STATES = ("blocked", "working", "unknown", "starting", "idle", "done")
+# How often ``--wait-free`` looks again, and how long one Herdr call may take.
+WAIT_FREE_INTERVAL_SECONDS = 2.0
+HERDR_TIMEOUT_SECONDS = 45.0
 
 
 class ReviewerReads(HerdrClient):
     """Keeps each Reviewer as ``status`` read it, so that whether it is
     there and whether it is blocked come from one read (REV-3 of PR #277)."""
 
-    def __init__(self, repository: Repository) -> None:
-        super().__init__(repository.primary, repository=repository)
+    def __init__(self, repository: Repository, timeout: float) -> None:
+        super().__init__(
+            repository.primary, repository=repository, timeout_seconds=timeout)
         self.reviewers: dict[str, dict[str, object] | None] = {}
 
     def get_agent(self, name: str) -> dict[str, object] | None:
@@ -56,9 +62,11 @@ class ReviewerReads(HerdrClient):
 class Sessions:
     """The agents of the running Herdr sessions, from one listing of each."""
 
-    def __init__(self, repository: Repository) -> None:
+    def __init__(
+        self, repository: Repository, timeout: float = HERDR_TIMEOUT_SECONDS,
+    ) -> None:
         self.repository = repository
-        self.client = ReviewerReads(repository)
+        self.client = ReviewerReads(repository, timeout)
         self.found: tuple[SessionAgents, ...] = ()
         try:
             self.found = self.client.survey()
@@ -102,6 +110,15 @@ class Sessions:
             agent.ready and not_running(agent, self.repository) is None
             for agent in agents)
 
+    def busy(self, name: str) -> bool:
+        """Whether the Implementer works or starts, so that it can soon be
+        ready for input. Not when any agent of its name cannot be: one of
+        another kind, or one whose directory could not be read."""
+        kind = self.repository.configuration.implementer.kind.value
+        return self.state(name) in ("working", "starting") and all(
+            agent.here and agent.kind in (None, kind)
+            for agent in self.named(name))
+
     def owner_must_wait(self, name: str) -> bool:
         """Whether an Implementer cannot go on without the Developer: its
         agent is blocked, or no running session has it. An agent of another
@@ -119,8 +136,29 @@ class Sessions:
         return agent is not None and agent.get("agent_status") == "blocked"
 
 
-def inbox(repository: Repository, forge: Forge, only: str | None) -> dict:
-    """What every Implementer has to do, or only the one of a name."""
+def wait_free(repository: Repository, seconds: int) -> None:
+    """Wait until no Implementer without an unfinished issue is at work, and
+    at most that long (#243). An Implementer whose pull request was merged
+    still writes its report, and only then can it take an issue.
+
+    This reads Herdr and the ownership records, never the forge.
+    """
+    deadline = time.monotonic() + seconds
+    while (left := deadline - time.monotonic()) > 0:
+        sessions = Sessions(repository, min(left, HERDR_TIMEOUT_SECONDS))
+        owners = {entry["implementer"] for entry in owned_issues(repository)}
+        if not any(map(sessions.busy, sessions.names() - owners)):
+            return
+        time.sleep(max(0, min(
+            WAIT_FREE_INTERVAL_SECONDS, deadline - time.monotonic())))
+
+
+def inbox(
+    repository: Repository, forge: Forge, only: str | None,
+    wait: int | None = None,
+) -> dict:
+    """What every Implementer has to do, or only the one of a name, after
+    ``wait_free`` when ``wait`` gives a time."""
     owned = owned_issues(repository)
     if only is not None:
         if only not in repository.configuration.implementer.names and all(
@@ -130,6 +168,10 @@ def inbox(repository: Repository, forge: Forge, only: str | None) -> dict:
                 f"--implementer {only!r} is no Implementer name and owns no"
                 " unfinished issue"
             )
+    if wait is not None:
+        wait_free(repository, wait)
+        owned = owned_issues(repository)
+    if only is not None:
         owned = [entry for entry in owned if entry["implementer"] == only]
     sessions = Sessions(repository)
     names = sessions.names() | {entry["implementer"] for entry in owned}

@@ -218,6 +218,54 @@ class ConfigurationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ConfigurationError, message):
                     Configuration.from_dict({**base, "local_ci": value})
 
+    def test_optional_coordinator_round_trip_and_validation(self) -> None:
+        base = config().to_dict()
+        self.assertNotIn("coordinator", base)
+        absent = Configuration.from_dict(base)
+        self.assertIsNone(absent.coordinator)
+        self.assertIsNone(absent.coordinator_name)
+        self.assertEqual(absent.to_dict(), base)
+        prefix = base["implementer"]["agent_name"]
+        for name in ("c", "coordinator", "a1_-", "a" * 32, "reviewer",
+                     f"{prefix}-", f"{prefix}-one", f"{prefix}s"):
+            for kind in ("claude", "codex"):
+                with self.subTest(name=name, kind=kind):
+                    data = {**base, "coordinator": {
+                        "agent_name": name, "kind": kind}}
+                    loaded = Configuration.from_dict(data)
+                    self.assertEqual(loaded.coordinator_name, name)
+                    self.assertEqual(loaded.coordinator.kind.value, kind)
+                    self.assertEqual(loaded.to_dict(), data)
+        good = {"agent_name": "coordinator", "kind": "claude"}
+        label = "^coordinator.agent_name"
+        implementer = f"{label} is a name that an Implementer can have: "
+        for value, message in (
+            (None, "^coordinator must be a JSON object$"),
+            ("coordinator", "^coordinator must be a JSON object$"),
+            ({}, "^coordinator is missing .*: agent_name, kind$"),
+            ({"kind": "claude"}, "^coordinator is missing .*: agent_name$"),
+            ({"agent_name": "x"}, "^coordinator is missing .*: kind$"),
+            ({**good, "start_args": []},
+             "^coordinator has unknown field: start_args$"),
+            ({**good, "kind": "gemini"},
+             "^coordinator.kind must be one of: claude, codex$"),
+            ({**good, "kind": None}, "^coordinator.kind "),
+            ({**good, "agent_name": None}, label),
+            ({**good, "agent_name": ""}, label),
+            ({**good, "agent_name": "a" * 33}, f"{label} is invalid: "),
+            ({**good, "agent_name": "Coordinator"}, f"{label} is invalid: "),
+            ({**good, "agent_name": "1st"}, f"{label} is invalid: "),
+            ({**good, "agent_name": "one\n"}, f"{label} is invalid: "),
+            ({**good, "agent_name": prefix}, implementer),
+            ({**good, "agent_name": f"{prefix}-alfa"}, implementer),
+            ({**good, "agent_name": f"{prefix}-zulu"}, implementer),
+            ({**good, "agent_name": "reviewer-pr1"},
+             f"{label} must not begin with reviewer-"),
+        ):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ConfigurationError, message):
+                    Configuration.from_dict({**base, "coordinator": value})
+
     def test_optional_final_run_round_trip_and_validation(self) -> None:
         # Absent stays absent, in the object as well (#273).
         base = config().to_dict()

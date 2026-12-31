@@ -105,6 +105,21 @@ def start_line(kind: AgentKind, issue: int) -> str:
     return f"{prefix}squad-implementer issue={issue}"
 
 
+# What a line to the Coordinator can say has happened (§8.12, #243).
+COORDINATOR_EVENTS = ("merged", "waiting")
+
+
+def coordinator_line(
+    kind: AgentKind, issue: int, implementer: str, event: str,
+) -> str:
+    """The line that tells the Coordinator to look again (§8.12)."""
+    prefix = {AgentKind.CLAUDE: "/", AgentKind.CODEX: "$"}[kind]
+    return (
+        f"{prefix}squad-coordinator issue={issue} implementer={implementer}"
+        f" event={event}"
+    )
+
+
 def result_message(pr: int, head: str, verdict: str) -> str:
     """Render the fixed result line and per-verdict instruction of §8.5."""
     reviewer_name(pr, head)
@@ -894,10 +909,18 @@ class HerdrClient:
             expected_type="agent_started",
         )
 
-    def prompt(self, name: str, message: str) -> None:
-        """Send once, without waiting for the receiving agent's turn."""
+    def prompt(
+        self, name: str, message: str, *, session: HerdrSession | None = None,
+    ) -> None:
+        """Send once, without waiting for the receiving agent's turn.
+
+        Without ``session`` the agent is one of the Implementers' session.
+        """
         self._response_result(
-            self._run(("agent", "prompt", name, message)),
+            self._run(
+                ("agent", "prompt", name, message),
+                socket_path=None if session is None else session.socket_path,
+            ),
             expected_type="agent_prompted",
         )
 
@@ -1115,10 +1138,13 @@ def runs(agent: HerdrAgent, implementer: ImplementerConfiguration) -> bool:
     )
 
 
-def not_running(agent: HerdrAgent, repository: Repository) -> str | None:
-    """Why an agent is no Implementer that runs, whatever its name is;
-    null when only the name could stand against it."""
-    kind = repository.configuration.implementer.kind.value
+def not_running(
+    agent: HerdrAgent, repository: Repository, kind: AgentKind | None = None,
+) -> str | None:
+    """Why an agent does not *run* with ``kind``, the Implementers' unless
+    another is given, whatever its name is; null when only the name could
+    stand against it."""
+    kind = (kind or repository.configuration.implementer.kind).value
     if agent.kind is None:
         return "it is still starting"
     if agent.kind != kind:

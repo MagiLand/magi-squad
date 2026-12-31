@@ -1,4 +1,4 @@
-"""Install the two packaged role skills without modifying other skills."""
+"""Install the packaged role skills without modifying other skills."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .initialization import MagiSquadError
 
-SKILL_NAMES = ("squad-implementer", "squad-reviewer")
+SKILL_NAMES = ("squad-implementer", "squad-reviewer", "squad-coordinator")
 
 
 def packaged_skill(name: str) -> bytes:
