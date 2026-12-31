@@ -20,7 +20,7 @@ Magi Squad does not let a panel of agents release a merge hold, and does not col
 
 ## What is done instead
 
-[#257](https://github.com/MagiLand/magi-squad/issues/257): the Developer decides about lasting effects when the Task is approved. [#259](https://github.com/MagiLand/magi-squad/issues/259): a trial compares each hold with those decisions. Both were open when this record was written.
+[#257](https://github.com/MagiLand/magi-squad/issues/257): the Developer decides about lasting effects when the Task is approved. [#259](https://github.com/MagiLand/magi-squad/issues/259): a trial compares each hold with those decisions. Both were open when this record was written. #259 was closed later without a trial, see [the record](comparing-holds-with-decisions.md).
 
 ## When to look at this again
 
