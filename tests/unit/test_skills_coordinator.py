@@ -168,29 +168,35 @@ class CoordinatorSkillTests(unittest.TestCase):
             "for its Implementer. The Developer answers in that pane;",
             "- each named issue that cannot start, with the reason.",
             "When nothing changed, one sentence is enough.",
-            "Account for each line with `event=merged` since your last "
-            "report, and for each issue that an earlier inbox showed and "
-            "that is gone from it now.",
-            "so find its number before you assign the next issue to that "
-            "Implementer: 1. Take the `pr` that an earlier inbox in this "
-            "conversation gave for the issue. 2. When there is none, take "
-            "each number of this repository in `closed_by` of the issue, "
-            "from `issue list --state closed`. 3. Run `status` for each "
-            "number that you took. It is the merged pull request when "
-            "`merged` in `pr` is `true`, the last line of `evidence.body` in "
-            "`pr` is `Closes #<N>` or `Ref #<N>` with this issue's number, "
-            "and `created_at` in `evidence` is later than the `created_at` "
-            "of the issue's latest comment with `agent_start: true`. An "
-            "older one belongs to earlier work on the issue. For an issue "
-            "without such a comment, only a number from step 1 counts.",
-            "When no number, or more than one, passes step 3, do not leave "
-            "the merge out, and do not guess.",
-            "say that the number of the merged pull request is not "
-            "confirmed, name `/resume` in that Implementer's pane, and ask "
-            "the Developer for the number.",
-            "When the Developer gives a number, check it as step 3 says, "
-            "and report the result.",
-            "say that it is gone, and not that it was merged.",
+            "In every round, before you assign the next issue, account for "
+            "each start that has ended: an issue that you started, that an "
+            "earlier inbox showed, or that a line with `event=merged` names, "
+            "and that the inbox does not show now. This also holds when no "
+            "line came and when no inbox ever showed the issue. Remember for "
+            "which starts you have done this,",
+            "1. Take the `pr` that an earlier inbox gave for the issue, and "
+            "also each number of this repository in `closed_by` of the "
+            "issue, from `issue list --state closed`. 2. Run `status` for "
+            "each of these numbers. A number passes when `merged` in `pr` is "
+            "`true`, the last line of `evidence.body` in `pr` is `Closes "
+            "#<N>` or `Ref #<N>` with this issue's number, and the pull "
+            "request belongs to this start: `created_at` in `evidence` is "
+            "later than the `created_at` of the issue's comment with "
+            "`agent_start: true` for this start, and earlier than that of "
+            "the next such comment, when there is one. 3. The Developer can "
+            "start an issue directly, which leaves no such comment. Then "
+            "only a number that the inbox gave during this start belongs to "
+            "it, or one that the Developer confirms.",
+            "When exactly one number passes, report that pull request as "
+            "merged. Otherwise do not leave the start out, and do not "
+            "guess.",
+            "say that the number of the merged pull request is not confirmed "
+            "or, when no line came, that the issue is gone and that you do "
+            "not know whether it was merged. Name `/resume` in that "
+            "Implementer's pane, and ask the Developer for the number;",
+            "The Developer's answer settles which start a pull request "
+            "belongs to. Still check with `status` that it is merged and "
+            "that its last line names this issue, and report the result.",
             "When `check_pane` of an issue is `true`, name its Implementer "
             "in the report, so that the Developer can look at that pane, and "
             "do nothing else about it. Apart from the one repeat after exit "
@@ -352,10 +358,14 @@ class CoordinatorDocumentTests(unittest.TestCase):
                       "configuration, or null, which only `--json` prints |",
                       "until no Implementer without an unfinished issue is "
                       "`working` or starting,",
-                      "The limit binds every Herdr call of the wait "
-                      "together: each gets at most the time that is left, "
-                      "and none starts after it.")),
+                      "The limit binds every program that the wait runs, "
+                      "Herdr and Git, together: each call gets at most the "
+                      "time that is left, and none starts after it.")),
             ("10.3", ("warning `<name> does not run`;",)),
+            ("10.4", ("The Coordinator reads `inbox` too, for the "
+                      "Implementers that are `free` and for who waits for "
+                      "the Developer, and `issue list` and `issue view` for "
+                      "the issues that can start",)),
             ("12.1", ("`squad-coordinator` triggers when the Developer "
                       "invokes it and names the work,",)),
             ("12.2", ("**A group of issues (#243).** The words in `start` "
@@ -377,6 +387,9 @@ class CoordinatorDocumentTests(unittest.TestCase):
                       "run `coordinator notify --event merged` directly "
                       "before the final report,")),
             ("13.2", ("`magi-squad coordinator notify` (#243),",)),
+            ("18.1", ("given when the issue starts or later, or once for a "
+                      "group of issues that the Coordinator starts (§4.7, "
+                      "#243);",)),
             ("18.2", ("that a ready issue is started: the Coordinator "
                       "assigns issues only when a line or a message reaches "
                       "it, and a line can be lost (§14, #243);",)),
@@ -420,8 +433,14 @@ class CoordinatorDocumentTests(unittest.TestCase):
             "When not exactly one passes, as after a pull request that "
             "delivered only a part of the issue and that no inbox showed, it "
             "reports the issue and the Implementer, says that the number is "
-            "not confirmed, names `/resume`, and asks the Developer for the "
-            "number,",
+            "not confirmed or, without a line, that it does not know whether "
+            "the issue was merged, names `/resume`, and asks the Developer "
+            "for the number.",
+            "and that the inbox does not show now, also when no line came "
+            "and when no inbox ever showed the issue.",
+            "For a direct start by the Developer, which leaves no `START`, "
+            "only a number that the inbox gave during this start, or that "
+            "the Developer confirms, belongs to it.",
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, self.body("12.6"))
@@ -448,6 +467,12 @@ class CoordinatorDocumentTests(unittest.TestCase):
                 "a pull request without a hold can reach the base branch "
                 "without a question to you about that issue. A held one "
                 "still waits for you.",
+                "Your words are quoted on each issue that it starts, so they "
+                "are public wherever the issue is.",
+                "Its instruction exists only in its conversation. After it "
+                "has exited, or after `/clear` or `/new`, the issues that "
+                "run go on, and nothing new starts until you give the "
+                "instruction again.",
                 "It does not look at the assignees of an issue.",
                 "Do not leave text that you typed and did not send in its "
                 "pane, because it is joined with the next line that an "
@@ -460,7 +485,9 @@ class CoordinatorDocumentTests(unittest.TestCase):
             ("GLOSSARY.md", (
                 "**Coordinator**: The optional agent that starts ready "
                 "issues, from the work that the Developer named, for free "
-                "Implementers.",
+                "Implementers. It passes on the Developer's words and has no "
+                "authority of its own: it reviews, decides, and merges "
+                "nothing.",
             )),
             ("docs/agents/issue-tracker.md", (
                 "A ticket is ready when all blockers are closed and it has "
