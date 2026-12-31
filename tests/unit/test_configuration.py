@@ -218,6 +218,55 @@ class ConfigurationTests(unittest.TestCase):
                 with self.assertRaisesRegex(ConfigurationError, message):
                     Configuration.from_dict({**base, "local_ci": value})
 
+    def test_optional_final_run_round_trip_and_validation(self) -> None:
+        # Absent stays absent, in the object as well (#273).
+        base = config().to_dict()
+        self.assertNotIn("final_run", base)
+        self.assertIsNone(Configuration.from_dict(base).final_run)
+        good = {"script": "scripts/final-run", "skip_paths": ["**/*.md"],
+                "skip_exceptions": ["src/**", "Makefile"]}
+        for value in (
+            good, {"script": "a..b/c"}, {"script": "ci", "skip_paths": []},
+            {"script": "ci", "skip_paths": ["**"], "skip_exceptions": []},
+        ):
+            with self.subTest(value=value):
+                data = {**base, "final_run": value}
+                loaded = Configuration.from_dict(data)
+                self.assertEqual(loaded.final_run.script, value["script"])
+                self.assertEqual(loaded.to_dict(), data)
+        script = "^final_run.script must be a path from the top"
+        for value, message in (
+            (None, "^final_run must be a JSON object$"),
+            ([], "^final_run must be a JSON object$"),
+            ("scripts/ci", "^final_run must be a JSON object$"),
+            ({}, "final_run is missing .*: script$"),
+            ({"skip_paths": ["a"]}, "final_run is missing .*: script$"),
+            ({**good, "wait_minutes": 5},
+             "final_run has unknown field: wait_minutes$"),
+            ({**good, "script": ""}, "^final_run.script must be a non-empty"),
+            ({**good, "script": None}, "^final_run.script must be a non-emp"),
+            ({**good, "script": ["ci"]}, "^final_run.script must be a non-"),
+            ({**good, "script": "a\x00b"}, "^final_run.script must not cont"),
+            ({**good, "script": "/bin/sh"}, script),
+            ({**good, "script": "./ci"}, script),
+            ({**good, "script": "a/../ci"}, script),
+            ({**good, "script": "a/.."}, script),
+            ({"script": "ci", "skip_exceptions": ["a"]},
+             "^final_run.skip_exceptions .*skip_paths"),
+            ({"script": "ci", "skip_exceptions": []},
+             "^final_run.skip_exceptions .*skip_paths"),
+            *(({**good, field: wrong}, f"^final_run.{field}" + message)
+              for field in ("skip_paths", "skip_exceptions")
+              for wrong, message in (
+                  (None, " must be an array"), ("ci", " must be an array"),
+                  ([""], r"\[0\] must be a non"),
+                  (["a", "/b"], r"\[1\] must not begin"),
+                  (["./b"], r"\[0\] must not begin"))),
+        ):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ConfigurationError, message):
+                    Configuration.from_dict({**base, "final_run": value})
+
     def test_optional_extension_fields_round_trip_and_validation(
         self,
     ) -> None:

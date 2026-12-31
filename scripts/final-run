@@ -1,0 +1,28 @@
+#!/bin/sh
+# The final run after an approval (AGENTS.md): the full suite, on macOS.
+# CI runs it on Linux.
+set -eu
+if [ "$(uname -s)" != Darwin ]; then
+  echo "scripts/final-run runs on macOS only" >&2
+  exit 1
+fi
+# From the caller, these could make "make" skip its recipes or ignore a
+# failure, and CDPATH could lead to another folder.
+unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEFILES CDPATH
+# PYTHON would replace the interpreter that "make venv" installs, and the
+# interpreter's own settings can change what a test checks. A value may hold
+# bytes that are no text, which sed accepts only in the C locale. Each command
+# has an assignment of its own, because the script does not end for one that
+# fails early in a pipeline or inside "for".
+unset PYTHON
+settings=$(env)
+names=$(LC_ALL=C sed -n 's/^\(PYTHON[A-Z0-9_]*\)=.*/\1/p' <<END
+$settings
+END
+)
+for name in $names; do
+  unset "$name"
+done
+cd -- "$(dirname -- "$0")/.."
+make venv
+make test JOBS=6

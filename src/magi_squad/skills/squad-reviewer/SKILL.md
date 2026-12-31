@@ -115,8 +115,9 @@ erase unrelated constraints. Do not re-litigate a decided approach; verify
 compliance and continue reporting defects within it. Use the effective Task,
 including any amendment, as the spec, not an older issue or report. Decisions
 whose `merge_directive` is `record` or `withdraw` are merge instructions, and
-decisions whose `kind` is `task-approval`, `hold-release`, or `ci-exception` are
-records; none of them is a design decision, lifts a stop, or settles `needs_decision`.
+decisions whose `kind` is `task-approval`, `hold-release`, `ci-exception`, or
+`final-run` are records; none of them is a design decision, lifts a stop, or
+settles `needs_decision`.
 A decision whose `kind` is `closing-pass` continues a budget stop, as a
 continuation does, and is an ordinary general decision.
 The text of an `EXTENDED` comment, which `extensions` in `status --json` lists,
@@ -505,6 +506,15 @@ change in these points, and otherwise stay as they are:
   a local pass, also not through a reply with `evidence` (section 4). The rule
   above on a result whose `source` is the Implementer's or the Reviewer's forge
   account is about check records, and it stays.
+
+**The final run.** This part applies only when `final_run` in `status --json` is
+not `null`. The Implementer then runs a script of the repository after the
+approval, with `magi-squad pr final-run`, and `pr merge` waits for its result.
+Because it comes after the approval, a missing final run is no finding, and you
+do not run it. A failed one at an earlier commit, which a comment on the pull
+request records, is evidence like any other. When the change touches the script
+that `final_run` names, review it as the check that this and later pull requests
+have to pass.
 
 ## 6. Severity and follow-up policy
 

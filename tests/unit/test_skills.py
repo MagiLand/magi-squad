@@ -264,9 +264,9 @@ class DecisionRecordSkillTests(unittest.TestCase):
             "Before launching again, record the Developer's continuation as "
             "exactly one decision, as the last paragraph of this section "
             "says.",
-            "`task-approval`, `hold-release`, and `ci-exception` are "
-            "records: like a standing instruction, none of them lifts a stop "
-            "or settles `needs_decision`.",
+            "`task-approval`, `hold-release`, `ci-exception`, and `final-run` "
+            "are records: like a standing instruction, none of them lifts a "
+            "stop or settles `needs_decision`.",
         ):
             with self.subTest(rule=rule):
                 self.assertIn(rule, implementer)
@@ -285,9 +285,9 @@ class DecisionRecordSkillTests(unittest.TestCase):
         self.assertIn(
             "Decisions whose `merge_directive` is `record` or `withdraw` are "
             "merge instructions, and decisions whose `kind` is "
-            "`task-approval`, `hold-release`, or `ci-exception` are records; "
-            "none of them is a design decision, lifts a stop, or settles "
-            "`needs_decision`.",
+            "`task-approval`, `hold-release`, `ci-exception`, or `final-run` "
+            "are records; none of them is a design decision, lifts a stop, or "
+            "settles `needs_decision`.",
             reviewer)
 
 
@@ -1959,9 +1959,9 @@ class ClosingPassSkillTests(unittest.TestCase):
             "--recommendation <value>`",
         ), rule)
         self.assertIn(
-            "`answer`, `ci-exception`, or `closing-pass`, the last when the "
-            "Developer continues after a budget stop with a closing pass, "
-            "with `--budget` required (#197).",
+            "`answer`, `ci-exception`, `final-run`, or `closing-pass`, the "
+            "last when the Developer continues after a budget stop with a "
+            "closing pass, with `--budget` required (#197).",
             section(self.spec_implementer, "7. **Needs-human",
                     "8. **Approval"))
 
@@ -2662,10 +2662,10 @@ class FindingDecisionStopSkillTests(unittest.TestCase):
         decisions = section(self.implementer, "## 7. Human decisions",
                             "## 8.")
         self.assert_in_order((
-            "`task-approval`, `hold-release`, and `ci-exception` are "
-            "records: like a standing instruction, none of them lifts a stop "
-            "or settles `needs_decision`. A decision on a finding lifts no "
-            "stop either (section 9).",
+            "`task-approval`, `hold-release`, `ci-exception`, and `final-run` "
+            "are records: like a standing instruction, none of them lifts a "
+            "stop or settles `needs_decision`. A decision on a finding lifts "
+            "no stop either (section 9).",
             "Do not invent a decision or extend the review budget yourself, "
             "with one exception: `budget extend` while `next_action` is "
             "`checkpoint` (section 5).",
@@ -2673,9 +2673,9 @@ class FindingDecisionStopSkillTests(unittest.TestCase):
 
     def test_rule_9_states_the_five_points(self) -> None:
         self.assert_in_order((
-            "Neither standing line, `task-approval`, `hold-release`, nor "
-            "`ci-exception` lifts a stop. Nor does a decision on a finding "
-            "(#214).",
+            "Neither standing line, `task-approval`, `hold-release`, "
+            "`ci-exception`, nor `final-run` lifts a stop. Nor does a "
+            "decision on a finding (#214).",
             "and never two of them for one answer, because a `continuation` "
             "or a `task-amendment` lifts the stop, `closing-pass` is then "
             "refused, and a `task-amendment` ends a closing pass.",
@@ -4048,16 +4048,19 @@ class EarlyStartSkillTests(unittest.TestCase):
             "`status --json` before you report the approval, also when no "
             "review was an early start.",
             "Name in every report of an approval each entry that a "
-            "`ci-exception` covers, and the local result when a `flag` rests "
-            "on it. When any other entry is left, do not call the approved "
-            "PR ready to merge, and give the same lists in the report: - "
-            "When a pending check or a workflow run that has not completed "
-            "is among the entries left (`ci_check` with the `result` "
-            "`pending`, or `ci_run`), send “approved at `<full-sha>`, checks "
-            "still pending” at once, name every other entry left, and go on "
-            "with point 1 below. Carry out a Developer instruction to merge "
-            "that arrives in between as for `merge`. - Otherwise name each "
-            "entry left, and go on with the points below.",
+            "`ci-exception` covers, the local result when a `flag` rests on "
+            "it, and each start of a final run without a result. When any "
+            "other entry is left, do not call the approved PR ready to merge, "
+            "and give the same lists in the report: - When a pending check or "
+            "a workflow run that has not completed is among the entries left "
+            "(`ci_check` with the `result` `pending`, or `ci_run`), send "
+            "“approved at `<full-sha>`, checks still pending” at once, name "
+            "every other entry left, and go on with point 1 below. Carry out "
+            "a Developer instruction to merge that arrives in between as for "
+            "`merge`. - When only a `final_run` entry is left, send the "
+            "report that “The final run” below gives, and go on with point 4 "
+            "below. - Otherwise name each entry left, and go on with the "
+            "points below.",
             "When `next_action` is `merge`, or the Developer instructs the "
             "merge, proceed without another confirmation once every entry "
             "has a `flag` that counts, apart from a moved base that the "
@@ -4243,8 +4246,8 @@ class EarlyStartSkillTests(unittest.TestCase):
             "Developer allows a single early start (§7.10);", fields)
         self.assertIn("`init` never writes it and has no option for it |",
                       fields)
-        self.assertIn("`review_start` (#235), `local_ci` (#236), "
-                      "capabilities,",
+        self.assertIn("`review_start` (#235), `local_ci` (#236), `final_run` "
+                      "(#273), capabilities,",
                       section(self.spec, "### 10.2 Command table", "### 10.3"))
         self.assertIn(
             "- that the checks passed at a head approved after an early "
@@ -4577,7 +4580,7 @@ class LocalCISkillTests(unittest.TestCase):
                 "AGENT_SQUAD/0.5.0 LOCAL_CI head=<full-sha> "
                 "result=<passed|failed>",
                 "a `LOCAL_CI` line counts only from the Implementer identity "
-                "(#236).",)),
+                "(#236), and so does a `FINAL_RUN` line (#273).",)),
             ("### 7.9 Derived state", "### 7.10", (
                 "`local_ci` is `null` when the configuration has no such "
                 "object (§9).",)),
@@ -4615,9 +4618,9 @@ class LocalCISkillTests(unittest.TestCase):
                 "- that a local CI run tests what the forge's checks "
                 "test:",)),
             ("## 19. Non-goals", "## 20.", (
-                "the two exceptions are `pr rerun`,",
-                "and `pr local-ci`, with which it runs the repository's own "
-                "CI script",)),
+                "the three exceptions are `pr rerun`,",
+                "`pr local-ci`, with which it runs the repository's own CI "
+                "script",)),
         ):
             with self.subTest(section=start):
                 self.assert_each(rules, section(self.spec, start, end))
@@ -4629,8 +4632,8 @@ class LocalCISkillTests(unittest.TestCase):
             "The last 100 lines of its output are published on the pull "
             "request, so it must print no secret.",
             "A forge that requires passing checks still refuses the merge.",
-            "the two exceptions are `pr rerun`, which runs the failed jobs "
-            "at a commit again, and `pr local-ci`,",
+            "the three exceptions are `pr rerun`, which runs the failed jobs "
+            "at a commit again, `pr local-ci`,",
             "With `local_ci` set, an accepted local pass may stand in for "
             "checks that no runner has taken, before a review and before the "
             "merge.",
@@ -4642,9 +4645,9 @@ class LocalCISkillTests(unittest.TestCase):
         ), flat((PROJECT_ROOT / "README.md").read_text()))
         self.assertIn(
             "\n**Local CI run**:\nA run of the repository's own check script "
-            "on the Developer's machine, at the exact head of a pull "
-            "request, which may stand in for checks that no runner has "
-            "taken.\n_Avoid_: local tests, CI bypass\n",
+            "on the Developer's machine, at the exact head of a pull request, "
+            "which may stand in for checks that no runner has taken. It is "
+            "not a final run.\n_Avoid_: local tests, CI bypass\n",
             (PROJECT_ROOT / "GLOSSARY.md").read_text())
 
     def test_the_history_records_it(self) -> None:

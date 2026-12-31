@@ -8,7 +8,7 @@ is the pull request's code, run with the Developer's access (spec §4.4).
 from __future__ import annotations
 
 from collections import deque
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -25,17 +25,16 @@ import stat
 import subprocess
 import tempfile
 import time
-import unicodedata
 
 from .anchors import (
-    BUILTIN_MAGIC, PATH_GROUPS, group_pathspecs, path_diff,
+    BUILTIN_MAGIC, PATH_GROUPS, files_of_script, group_pathspecs, path_diff,
     pathspec_environment,
 )
 from .commands import (
     FAILED_LOG_LINES, log_excerpt, read_checks, review_base, workflow_paths,
 )
 from .conventions import render_line
-from .forge import Check, Forge, PullRequest, visible
+from .forge import Check, Evidence, Forge, PullRequest, shown
 from .initialization import (
     FETCHED_HISTORY, MagiSquadError, GateError, LocalCIConfiguration,
     Repository, contains, list_worktrees, run_git,
@@ -223,6 +222,10 @@ class Run:
     ended: str
     log: Path
 
+    @property
+    def result(self) -> str:
+        return "passed" if self.status == 0 else "failed"
+
 
 def pr_local_ci(
     repository: Repository, forge: Forge, number: int,
@@ -339,27 +342,12 @@ def excluded_files(
 
     touched = set(names(group_pathspecs(PATH_GROUPS["ci"], BUILTIN_MAGIC)))
     if config is not None:
-        # On a file system that ignores case, a file whose path differs from
-        # the script's only in case would run in its place, and so would a
-        # symbolic link in place of one of its directories.
-        parts = config.script.split("/")
-        paths = {
-            folded("/".join(parts[:end])) for end in range(1, len(parts) + 1)
-        }
-        touched.update(name for name in names() if folded(name) in paths)
+        touched.update(files_of_script(set(names()), config.script))
         if config.excluded_paths:
             touched.update(names(
                 group_pathspecs(config.excluded_paths, "top,glob")
             ))
     return sorted(touched)
-
-
-def folded(path: str) -> str:
-    """``path`` as a file system that ignores case and Unicode composition
-    compares it."""
-    return unicodedata.normalize(
-        "NFD", unicodedata.normalize("NFD", path).casefold()
-    )
 
 
 def is_executable(root: Path, head: str, script: str) -> bool:
@@ -434,7 +422,8 @@ def duration(seconds: float) -> str:
 def already_running(number: int) -> Reason:
     return Reason(
         "already_running",
-        f"another pr local-ci run for pull request #{number} is still going",
+        f"another pr local-ci or pr final-run for pull request #{number} is"
+        " still going",
     )
 
 
@@ -606,28 +595,10 @@ def run_locked(
 ) -> dict:
     """Run the script in a new checkout and post its result; the caller
     holds the lock."""
-    problem = checkout.remove()
-    if problem is not None:
-        raise MagiSquadError(f"cannot make a new checkout: {problem}")
-    try:
-        clone(checkout, pr.head)
-        run = run_script(config.script, checkout.path, pr.head, environment)
-    except MagiSquadError as error:
-        problem = checkout.remove()
-        raise MagiSquadError(
-            f"{error}; nothing was posted"
-            + (f"; {problem}" if problem is not None else "")
-        ) from None
-    except BaseException:
-        checkout.remove()
-        raise
-    problem = checkout.remove()
-    result = "passed" if run.status == 0 else "failed"
+    run, problem = run_in_checkout(
+        checkout, pr.head, config.script, environment, "local-ci")
     log = read_log(run.log)
-    system = system_text()
-    kept = f"the script {result}, and its log is {run.log}" + (
-        f"; {problem}" if problem is not None else ""
-    )
+    kept = kept_text(run, problem)
     try:
         current = read_pr(forge, pr.number)
     except MagiSquadError as error:
@@ -645,21 +616,91 @@ def run_locked(
             f"nothing was posted: pull request #{pr.number} is no longer open"
             f" ({kept})"
         )
-    body = comment_body(pr.head, result, config.script, system, run, log)
+    system = system_text()
+    body = comment_body(
+        pr.head, run.result, config.script, system, run, log)
+    comment = post_result(forge, pr.number, account, body, kept)
+    return run_result(
+        pr.head, config.script, system, run, log, comment, problem)
+
+
+def run_in_checkout(
+    checkout: Checkout, head: str, script: str, environment: dict[str, str],
+    name: str, announce: Callable[[], object] | None = None,
+) -> tuple[Run, str | None]:
+    """Run the script in a new checkout, and remove that; the caller holds
+    the lock. Returns the run, and why the checkout stays when it does.
+
+    The log's name begins with ``name``. ``announce`` posts the start once
+    the checkout is there and holds the script; the script does not run when
+    it raises.
+    """
+    problem = checkout.remove()
+    if problem is not None:
+        raise MagiSquadError(f"cannot make a new checkout: {problem}")
+    posted = "nothing was posted"
     try:
-        comment = forge.comment(pr.number, body)
-        if (comment.author.casefold() != account.casefold()
-                or comment.body != body):
-            raise MagiSquadError(f"comment {comment.id} response mismatch")
+        clone(checkout, head)
+        if announce is not None:
+            check_script(checkout.path, head, script)
+            posted = "no result was posted"
+            announce()
+        run = run_script(script, checkout.path, head, environment, name)
+    except MagiSquadError as error:
+        problem = checkout.remove()
+        raise MagiSquadError(
+            f"{error}; {posted}"
+            + (f"; {problem}" if problem is not None else "")
+        ) from None
+    except BaseException:
+        checkout.remove()
+        raise
+    return run, checkout.remove()
+
+
+def kept_text(run: Run, problem: str | None) -> str:
+    """What an error says about a run whose result was not posted."""
+    return f"the script {run.result}, and its log is {run.log}" + (
+        f"; {problem}" if problem is not None else ""
+    )
+
+
+def post_comment(
+    forge: Forge, number: int, account: str, body: str,
+) -> Evidence:
+    """Post ``body``, and check that the forge answered with it."""
+    try:
+        comment = forge.comment(number, body)
+    except RecursionError:
+        # The JSON decoder raises it for an answer that is nested too deeply.
+        raise MagiSquadError("the forge's answer cannot be read") from None
+    if (comment.author.casefold() != account.casefold()
+            or comment.body != body):
+        raise MagiSquadError(f"comment {comment.id} response mismatch")
+    return comment
+
+
+def post_result(
+    forge: Forge, number: int, account: str, body: str, kept: str,
+) -> Evidence:
+    try:
+        return post_comment(forge, number, account, body)
     except MagiSquadError as error:
         raise MagiSquadError(
             "the forge did not confirm the comment with the result, so the"
             f" comment may exist ({kept}): {error}"
         ) from None
+
+
+def run_result(
+    head: str, script: str, system: str, run: Run, log: Log,
+    comment: Evidence, problem: str | None,
+) -> dict:
+    """What the command prints of a run whose result was posted."""
     return {
-        "head": pr.head,
-        "result": result,
-        "script": config.script,
+        "head": head,
+        "result": run.result,
+        "script": script,
         "system": system,
         "started_at": run.started,
         "ended_at": run.ended,
@@ -732,8 +773,49 @@ def clone(checkout: Checkout, head: str) -> None:
         ) from None
 
 
+def check_script(checkout: Path, head: str, script: str) -> None:
+    """Refuse a checkout that does not hold ``script`` as ``head`` has it.
+
+    On a file system that ignores case or Unicode composition, another file
+    of the commit can lie in its place, and Git only warns of it.
+    """
+    environment = script_environment()
+    environment.update(without_hooks(checkout, environment))
+    path = checkout / script
+    try:
+        # The bytes that Git writes in a checkout, after its filters.
+        expected = subprocess.run(
+            ["git", "cat-file", "--filters", f"{head}:{script}"],
+            cwd=checkout, shell=False, stdin=subprocess.DEVNULL,
+            capture_output=True, timeout=CLONE_TIMEOUT, env=environment,
+        )
+        if expected.returncode:
+            raise MagiSquadError(
+                f"cannot read {shown(script)} of {head}: "
+                + (expected.stderr.decode("utf-8", "replace").strip()
+                   or f"git cat-file exited {expected.returncode}"))
+        # No part of the path may be a link, which names another file.
+        same = (
+            os.path.realpath(path)
+            == os.path.join(os.path.realpath(checkout), script)
+            and stat.S_ISREG(os.lstat(path).st_mode)
+            and os.access(path, os.X_OK)
+            and path.read_bytes() == expected.stdout
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise MagiSquadError(
+            f"cannot check {shown(script)} in the checkout of {head}:"
+            f" {error}") from None
+    if not same:
+        raise MagiSquadError(
+            f"the checkout of {head} does not hold {shown(script)} as the"
+            " commit has it; another path of the commit may differ from it"
+            " only in case or Unicode composition")
+
+
 def run_script(
     script: str, checkout: Path, head: str, environment: dict[str, str],
+    name: str = "local-ci",
 ) -> Run:
     """Run the script, with no time limit, and keep in a new log file what
     it had printed when it ended. An interrupt ends the script as well."""
@@ -757,19 +839,20 @@ def run_script(
             ) from None
         ended = utc_now()
         try:
-            log = keep_output(output.fileno(), scratch, head)
+            log = keep_output(output.fileno(), scratch, f"{name}-{head}-")
         except OSError as error:
             raise MagiSquadError(
-                f"the script's output could not be kept: {error}"
+                f"the script {'failed' if status else 'passed'}, but its"
+                f" output could not be kept: {error}"
             ) from None
     return Run(status, started, ended, log)
 
 
-def keep_output(output: int, scratch: Path, head: str) -> Path:
+def keep_output(output: int, scratch: Path, prefix: str) -> Path:
     """Copy what the file holds now, and nothing written later."""
     size = os.fstat(output).st_size
     descriptor, name = tempfile.mkstemp(
-        prefix=f"local-ci-{head}-", suffix=".log", dir=scratch,
+        prefix=prefix, suffix=".log", dir=scratch,
     )
     offset = 0
     with open(descriptor, "wb") as log:
@@ -808,14 +891,26 @@ def read_log(path: Path) -> Log:
     ))
 
 
-def comment_body(
-    head: str, result: str, script: str, system: str, run: Run, log: Log,
-) -> str:
-    """The comment that records a run; it names no path of this machine."""
+def run_lines(script: str, system: str, run: Run, log: Log) -> list[str]:
+    """How a run went, for its comment; no path of this machine."""
     if run.status >= 0:
         end = f"exit status {run.status}"
     else:
         end = f"ended by signal {-run.status} ({signal_name(-run.status)})"
+    return [
+        f"- Script: {code(script)}, {end}",
+        f"- Operating system: {system}",
+        f"- Started: {run.started}",
+        f"- Ended: {run.ended}",
+        f"- Full log: `{run.log.name}`, {log.lines} lines, SHA-256"
+        f" `{log.sha256}`",
+    ]
+
+
+def comment_body(
+    head: str, result: str, script: str, system: str, run: Run, log: Log,
+) -> str:
+    """The comment that records a local CI run."""
     count = len(log.excerpt)
     excerpt = "\n".join(log.excerpt)
     # Longer than any run of backticks in the excerpt, so that none of its
@@ -826,12 +921,7 @@ def comment_body(
         "",
         f"A local CI run {result} on a clean checkout of {head}.",
         "",
-        f"- Script: {code(script)}, {end}",
-        f"- Operating system: {system}",
-        f"- Started: {run.started}",
-        f"- Ended: {run.ended}",
-        f"- Full log: `{run.log.name}`, {log.lines} lines, SHA-256"
-        f" `{log.sha256}`",
+        *run_lines(script, system, run, log),
         "",
         f"The last {count} of {log.lines} lines of the log:",
         "",
@@ -859,14 +949,6 @@ def code(text: str) -> str:
         return f"`{text}`"
     fence = "`" * (1 + longest_backticks(text))
     return f"{fence} {text} {fence}"
-
-
-def shown(text: str) -> str:
-    """A name for one line of text: no control character, no line break,
-    and the bytes of a path that is not UTF-8 as escapes."""
-    text = text.encode("utf-8", "surrogateescape").decode(
-        "utf-8", "backslashreplace")
-    return visible(text).replace("\n", "\\x0a").replace("\t", "\\x09")
 
 
 def system_text() -> str:

@@ -746,6 +746,8 @@ class LaunchContract:
         expected["status"]["review_start"] = shape("checks_passed")
         # #236 added another, null without its configuration object.
         expected["status"]["local_ci"] = shape(None)
+        # So did #273.
+        expected["status"]["final_run"] = shape(None)
         # #128 added the owner.
         expected["status"]["implementer"] = shape("implementer")
         # #272 added what blocks the merge, and the Developer's permission.

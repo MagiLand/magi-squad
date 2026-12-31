@@ -333,7 +333,9 @@ checkout and execute implementation commands with the issue worktree as cwd.
 Put report files, probe scripts, and validation output in
 `<scratch_root>/issue-<N>`. Keep tool installations and virtual environments
 outside the repository (for example in the harness scratchpad), never under
-`.agent-squad/` or `scratch_root`.
+`.agent-squad/` or `scratch_root`. What the script of `final_run` or `local_ci`
+installs in the copy that `pr final-run` or `pr local-ci` makes for it is an
+exception, because the command removes the copy.
 
 Write a report file beginning with `## Implementation report`, with these
 level-3 headings: `Summary`, `Scope`, `Files changed`, `Design decisions`,
@@ -786,7 +788,8 @@ The line `issue=<N>` of section 1 resumes you as well. The handoff ends your
 work on that pull request, not on your other issues. While you own more than
 one unfinished issue, run `magi-squad inbox --implementer <your name> --json`
 at the moment when this skill would let you become idle. A wait for CI that
-section 3 or section 8 asks for is no such moment: finish it first. Go on with
+section 3 or section 8 asks for, or for the end of a final run (section 8), is
+no such moment: finish it first. Go on with
 each entry whose `waits_for` is `implementer`, unless you wait there for the
 Developer's answer. The inbox only points to an issue: before you act on an
 entry, read `status` for its pull request, or `issue view` when it has none. On
@@ -1132,7 +1135,9 @@ decision (`--finding none`) names its kind with `--kind`:
 - `hold-release`: the Developer releases a merge hold after seeing it
   (section 8). It takes neither `--budget` nor `--task`.
 - `ci-exception`: the Developer allows the merge although CI entries of
-  `merge_blockers` block it (below).
+  `merge_blockers`, or its `final_run` entry, block it (below).
+- `final-run`: the Developer allows one more final run (section 8) after a
+  failure (below).
 - `answer`: any other choice or answer, such as an approach or the answer to
   a `needs_human` question.
 
@@ -1142,21 +1147,38 @@ the PR: `continuation` unless the PR is stopped, `closing-pass` unless the
 PR is stopped and its latest `STOPPED` has `reason=budget`, `budget` and
 `answer` while it is stopped, `hold-release` unless the latest tagged review
 carries a merge hold, `ci-exception` for another head than the PR's or for an
-entry that does not block the merge now. `task-approval`, `hold-release`, and
-`ci-exception` are records: like a standing instruction, none of them lifts a
-stop or settles `needs_decision`. A decision on a finding lifts no stop either
+entry that does not block the merge now, `final-run` for another head than the
+PR's or when no final run has failed or ended without a result since the last
+such permission. `task-approval`, `hold-release`, `ci-exception`, and
+`final-run` are records: like a standing instruction, none of them lifts a stop
+or settles `needs_decision`. A decision on a finding lifts no stop either
 (section 9).
 
 Only the Developer's own words about these entries at this commit allow a
 `ci-exception`. A standing merge instruction, a wish to merge that names no
-entry, and a permission for an earlier head are not such words. Write the
+entry, and a permission for an earlier head are not such words. The one
+exception is a `final_run` entry: words about it at an earlier commit of the
+same approval, which is the reviewed commit or a base update of it, hold until
+the next result of a final run. Write the
 entries that the Developer allowed, copied from `merge_blockers` in `status
 --json`, as a JSON list into a file, and run `magi-squad decision post --as
 implementer --pr <PR> --finding none --kind ci-exception --recommendation
 <value> --head <full-sha> --ci-exception <file> --body <file>`, whose body file
 quotes the Developer. Only the latest one for the current head counts, so a
-second one repeats the entries that the first one allowed. A check that was
-pending when the Developer allowed it, and then failed, needs a new permission.
+second one repeats the entries that the first one allowed. For a `final_run`
+entry the latest one for any commit of the same approval counts, and only until
+the next result: a new one at a base update therefore repeats the `final_run`
+entry of an earlier one, but only while the `flag` of that entry is
+`--accept-ci-exception`, that is, while the earlier one still covers it. A check
+that was pending when the Developer allowed it, and then failed, needs a new
+permission.
+
+For one more final run, the same rules for the Developer's words hold. Run
+`magi-squad decision post --as implementer --pr <PR> --finding none --kind
+final-run --recommendation <value> --head <full-sha> --body <file>`, with the
+PR's head and a body file that quotes the Developer. The permission ends with
+the next result of a final run. It never lets `pr merge` go on, and it is no
+instruction to merge.
 
 Never add `pr_checks` to the configuration on your own judgement. Only the
 Developer decides that a repository runs no checks on pull requests.
@@ -1278,15 +1300,18 @@ small harm of section 1 with its level. While a question about a lasting effect
 is open, section 7 says what a report of an approval says instead of “ready to
 merge”.
 
-Name in every report of an approval each entry that a `ci-exception` covers, and
-the local result when a `flag` rests on it. When any other entry is left, do not
-call the approved PR ready to merge, and give the same lists in the report:
+Name in every report of an approval each entry that a `ci-exception` covers, the
+local result when a `flag` rests on it, and each start of a final run without a
+result. When any other entry is left, do not call the approved PR ready to
+merge, and give the same lists in the report:
 
 - When a pending check or a workflow run that has not completed is among the
   entries left (`ci_check` with the `result` `pending`, or `ci_run`), send
   “approved at `<full-sha>`, checks still pending” at once, name every other
   entry left, and go on with point 1 below. Carry out a Developer instruction to
   merge that arrives in between as for `merge`.
+- When only a `final_run` entry is left, send the report that “The final run”
+  below gives, and go on with point 4 below.
 - Otherwise name each entry left, and go on with the points below.
 
 Handle the entries of `merge_blockers` in this order, after such a report and
@@ -1296,8 +1321,8 @@ that you do not wait for checks at a head that is about to be replaced. Points 1
 to 3 are only about an entry that nothing covers: its `flag` is `null`, or it is
 `--accept-local-ci` while the local pass does not count. For a covered entry, do
 not wait, fix, or rerun anything, and ask the Developer nothing. After each
-wait, each rerun, and each local run, read `status` again, act on its
-`next_action`, and look at every entry and its `flag` anew before you repeat a
+wait, each rerun, each local run, and each final run, read `status` again, act
+on its `next_action`, and look at every entry and its `flag` anew before you repeat a
 step or send a report:
 
 1. **Pending.** While such a check is pending or such a run has not completed,
@@ -1320,17 +1345,20 @@ step or send a report:
    allow the merge anyway, the Developer says so, and you record a
    `ci-exception` (section 7).
 4. **The other kinds.** Reply on the threads of `unaddressed_findings`; a
-   `merge_hold` needs the Developer's release, as above; `base_moved` is handled
-   as “Updating an approved branch” below says, without a first try of
-   `pr merge`; after `not_approved` or `not_open`, act on `next_action`.
+   `merge_hold` needs the Developer's release, as above; a `final_run` entry is
+   handled as “The final run” below says; `base_moved` is handled as “Updating an
+   approved branch” below says, without a first try of `pr merge`; after
+   `not_approved` or `not_open`, act on `next_action`.
 
 When `next_action` is `merge`, or the Developer instructs the merge, proceed
 without another confirmation once every entry has a `flag` that counts, apart
 from a moved base that the Developer accepted. Run `pr merge` with the options
 that `merge_blockers` names as `flag`, with `--accept-local-ci` only while the
 local pass counts under “Using a local CI run” in section 3, and with
-`--accept-moved-base` only when the Developer accepted the moved base. A `flag`
-never replaces the Developer's instruction to merge. After a refusal, read
+`--accept-moved-base` only when the Developer accepted the moved base. After a
+final run whose script failed and whose result could not be posted, an earlier
+`ci-exception` does not count (“The final run” below). A `flag` never replaces
+the Developer's instruction to merge. After a refusal, read
 `status` again and handle its entries.
 
 Run `magi-squad pr merge --as implementer --pr <PR>` from the primary checkout
@@ -1342,6 +1370,108 @@ approved branch” below. A same-head review still carries the old merge-base an
 does not fix this refusal. `--accept-moved-base` remains the Developer's explicit
 choice. The `pr_hold_label` hold label is not a merge hold: `pr merge` ignores
 it, and the label stays on the PR.
+
+### The final run
+
+This part applies only when `final_run` in `status --json` is not `null`. The
+command `magi-squad pr final-run --as implementer --pr <PR> --json` runs the
+repository's own script on a clean copy of the approved head on this machine,
+and posts the start and the result on the pull request. The tool decides whether
+a run is needed: while one is, `merge_blockers` lists a `final_run` entry, and
+`pr merge` refuses unless that entry has a `flag`. A result also counts at every
+later base update of the same approved commit.
+
+**When to run.** Handle the CI entries first, by points 1 to 3 above. Then run
+the command as soon as `merge_blockers` lists a `final_run` entry with the
+`flag` `null`, and each other entry is a `merge_hold`, is `base_moved`, or has a
+`flag` that counts, `--accept-local-ci` only while the local pass counts. When
+the entry's `result` is `failed`, run it only while `another_run_allowed` in
+`final_run` is `true`; otherwise “After `failed`” below applies. Start no run
+while a `ci-exception` that still counts covers the `final_run` entry, because a
+failure would end the Developer's permission. Do not wait for a merge
+instruction or for the release of a hold, and do not ask the Developer. With a
+moved base, look at the next paragraph first.
+
+**The order with a base update.** An update always needs the conditions of “When
+to update” below. A `final_run` entry then keeps you from the update only as
+this list says:
+
+- **No result, and CI has passed at the present head,** or its entries have a
+  `flag` that counts: run first, then update. When the script is missing at the
+  head, “After a refusal” below holds.
+- **No result, and CI has not passed there:** a failed check that nothing covers
+  comes first, as “CI entries at the approved head” below says. Otherwise update
+  first, and run at the new head once CI has passed there. While the conditions
+  of an update do not hold, handle the CI entries first, as without a moved
+  base.
+- **A failure that the change caused:** fix it, as “After `failed`” says.
+- **Any other failure,** also one that could not be posted, **or a missing result
+  whose cause cannot be removed,** and the Developer has not answered: leave the
+  branch as it is, report, and wait.
+- **The Developer allowed another run:** update first when the conditions of an
+  update hold, so that the run also tests the new base. Otherwise run now, at
+  the present head.
+- **The Developer allowed the merge without a pass:** the entry has a `flag`, and
+  it no longer matters for the update.
+
+A CI entry needs no wait before an update, because the checks run again at the
+new head. That does not hold for a `final_run` entry, whose record carries over.
+
+**While it runs.** Give the shell command a time limit that fits the script, or
+run it in the background, because the command itself sets none. Wait for its end
+before you end your turn, as for CI. Push nothing meanwhile. Until it ends,
+`without_result` in `final_run` lists its start too: do not report a run that is
+still going as one without a result.
+
+**Reports.** With `next_action` `approved`, send “approved at `<full-sha>`, final
+run under way” in place of “ready to merge”, with the same lists, before the run
+starts. Send “approved at `<full-sha>`, ready to merge” when the entry is gone or
+covered. With `next_action` `merge`, or once the Developer has given the merge
+instruction in another way and any hold is released, also when that happens
+during the run, send neither of the two: run `pr merge` when nothing else blocks
+it, as after a base update. While a check is pending, “checks still pending”
+stays the report. Every report of an approval and the final report name each
+start without a result, from `without_result`.
+
+**After `failed`.** Read the log, whose path is in the output of the command.
+When the change caused the failure, fix it and have the new head reviewed.
+Otherwise report what failed, and why the change is not the cause, with exactly
+one recommended option, either one more run or the merge without a pass, and
+wait. Record the answer as section 7 says: `--kind final-run` for one more run,
+`--kind ci-exception` for the merge without a pass. Neither is an instruction to
+merge.
+
+**After an end without a result.** The command exits 1, or it was interrupted.
+Read `status` first, and use the result of this run when it is there. It is
+there only when `record` in `final_run` is another one than before the run: the
+result of an earlier run stays in `record` until then. Otherwise:
+
+- When the error says that the script failed, treat it as `failed`, as above,
+  although the tool has no failure on record and would start another run. An
+  earlier `ci-exception` does not count then, even while the entry's `flag` is
+  `--accept-ci-exception`: do not merge on it, and record the Developer's new
+  answer. This also holds against section 12, which repeats a command whose
+  write did not land.
+- In every other case remove the cause, such as a time limit that is too short,
+  and run the command again without asking. When the cause cannot be removed,
+  report it with exactly one recommended option and wait.
+
+**After a refusal (exit 4).**
+
+- `already_running`: run the command again every few minutes. It starts, or
+  refuses for another reason, once the other run has ended.
+- `script_missing`: when the base branch has the script and the conditions of an
+  update hold, make the update first. When only the merge instruction or the
+  release of a hold is missing for that, say so in the report of the approval
+  and wait for it. Otherwise report the missing script with exactly one
+  recommended option and wait.
+- Every other kind: read `status` and act on it.
+
+**Exit 3.** The result counts. Report the path that was left, under
+`checkout_left`, to the Developer.
+
+Never use `pr rerun` for a final run, and never add `final_run` to the
+configuration or change it there on your own judgement.
 
 ### Updating an approved branch
 
@@ -1365,7 +1495,8 @@ leave it as it is, also while the approval waits for the Developer.
   `null` is not released.
 - Besides `base_moved` and such a released `merge_hold`, `merge_blockers` lists
   only CI entries: `ci_check`, `ci_run`, `ci_unavailable`, `ci_none`, and
-  `required_check`.
+  `required_check`. A `final_run` entry may be listed too: “The order with a base
+  update” above says when the update still waits for it.
 
 **CI entries at the approved head.** Look at them before the update:
 
@@ -1374,9 +1505,12 @@ leave it as it is, also while the approval waits for the Developer.
   the fix, the update is the repair.
 - For any other CI entry, do not wait and ask nothing before the update, because
   the checks run again at the new head. A `ci-exception` or a local pass for the
-  old head does not count there. When an entry blocks the merge at the new head
-  too, the points above apply to it anew.
-- When the repository asks for another test run after the approval and CI has
+  old head does not count there; only for a `final_run` entry does a
+  `ci-exception` count until the next result. When an entry blocks the merge at
+  the new head too, the points above apply to it anew.
+- When `final_run` in `status --json` is not `null`, “The order with a base
+  update” above decides about the run after the approval. Otherwise, when the
+  repository asks for another test run after the approval and CI has
   passed at the approved head, that run comes before the update. When CI has not
   passed there, the update comes first, and the run follows at the new head once
   CI has passed there.
@@ -1480,7 +1614,10 @@ open as a partial delivery (`closes_issue` in the `pr merge` or `pr cleanup`
 result), each issue whose labels the issue-closing rule changed and what
 changed, or that the repository documents no such rule, CI at the approved head,
 a local result that was used, for which checks, and on which operating system
-(section 3), each entry that a `ci-exception` covered, the push run's result
+(section 3), each entry that a `ci-exception` covered, the final run (its result
+and commit, the operating system from its comment, each start without a result,
+and each permission that was used, or that none was needed), the push run's
+result
 from that read (the merge commit, the summary, and each check with its result),
 every rerun and its result (section 3), every cleanup step, fast-forward result,
 every optional finding with ID, title, and disposition, each deferred finding
@@ -1613,8 +1750,8 @@ for one answer: a `continuation` or a `task-amendment` lifts the stop, after
 which `closing-pass` is refused, and a `task-amendment` ends a closing pass.
 After any of them, record the standing instruction again unless the Developer
 said otherwise or a hold applies. A standing instruction, a
-`task-approval`, a `hold-release`, and a `ci-exception` never authorize
-continuation. Optional
+`task-approval`, a `hold-release`, a `ci-exception`, and a `final-run` never
+authorize continuation. Optional
 findings alone do not justify stopping the loop.
 
 ## 10. Handoff identity
@@ -1666,6 +1803,9 @@ its write landed." When a command exits 1 with such an error:
   count, so a repeated command cannot exceed the limit. Otherwise do what
   section 3 says for a failed check that you may not rerun. If that second
   run fails as well, stop and report, as in step 4.
+- For `pr final-run`, “After an end without a result” in section 8 applies in
+  place of these steps. Never repeat it when its error says that the script
+  failed, although the result did not land.
 - `pr create` and `issue create` have no number to re-read, and they check
   for their own earlier write, so skip step 1 and run the command once more.
   When `issue create` refuses because an open issue has the same title, or
