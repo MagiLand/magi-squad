@@ -383,6 +383,13 @@ class NotifyTests(CoordinatorFixture, unittest.TestCase):
         """Without the list of sessions nobody knows whether one runs."""
         self.f.herdr_settings(session_list_failure=True)
         self.assertIn("herdr session list", self.notify(expected=1)["error"])
+        self.f.herdr_settings(
+            session_list_failure=False, prompt_failure=True,
+            implementers=[self.one()])
+        self.assertIn(
+            "fixture prompt failed", self.notify(expected=1)["error"])
+        # It is not sent a second time.
+        self.assertEqual(len(self.all_prompts()), 1)
 
     def test_the_plain_output(self) -> None:
         def plain() -> str:
