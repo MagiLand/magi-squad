@@ -4,12 +4,13 @@ row in ``doctor``, and an assignment from its pane (#243)."""
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
 
 from magi_squad import inbox
-from magi_squad.herdr import HerdrClient
+from magi_squad.initialization import NAME_WORDS
 
 from tests._support import FakeClock
 from tests.forge_support import ForgeFixture, ForgejoFixture
@@ -93,6 +94,7 @@ class LaunchTests(CoordinatorFixture, unittest.TestCase):
         for text in says:
             self.assertIn(text, error)
         self.assertEqual(len(error.splitlines()), 1, error)
+        self.assertRegex(error, "^error: (coordinator launch|the Coord)")
         self.assertNotIn("Implementer", error)
         self.assertNotIn("implementer launch", error)
         self.assertEqual(
@@ -136,7 +138,8 @@ class LaunchTests(CoordinatorFixture, unittest.TestCase):
         their free names."""
         self.f.herdr_session("other", implementers=[self.agent(ALFA)])
         self.f.herdr_settings(implementers=[
-            self.agent(name) for name in (PREFIX, ALFA, BRAVO)])
+            self.agent(name) for name in (PREFIX, *(
+                f"{PREFIX}-{word}" for word in NAME_WORDS))])
         self.assertTrue(self.launch()[0].startswith(STARTS))
         self.assertEqual(len(self.starts()), 1)
 
@@ -208,8 +211,9 @@ class LaunchTests(CoordinatorFixture, unittest.TestCase):
             {"session": "other", "reason": UNREACHABLE}])
         self.assertEqual(len(self.starts()), 1)
         self.again()
-        self.assertIn(f"The Herdr session other could not be read:"
-                      f" {UNREACHABLE}\n", self.launch()[0])
+        self.assertIn("A Coordinator may already run in the Herdr session"
+                      f" other, which could not be read: {UNREACHABLE}\n",
+                      self.launch()[0])
         self.again()
         self.f.herdr_settings(agent_list_failure="fixture listing failed")
         self.refused("the agents of the Herdr session fixture cannot be"
@@ -223,6 +227,9 @@ class LaunchTests(CoordinatorFixture, unittest.TestCase):
              " exited during startup"),
             ("waits for an answer", {"start_not_ready": True}, None),
             ("busy for a while", {"start_busy": 2}, None),
+            ("busy to the end", {"start_busy": 1000},
+             "herdr agent start failed (agent_pane_busy): fixture shell is"
+             " still starting"),
             ("timeout", {"start_state": "working"},
              "herdr agent start failed (timeout): timed out waiting for"
              " agent startup; if the program still runs in this pane, it has"
@@ -507,19 +514,69 @@ class WaitFreeTests(CoordinatorFixture, unittest.TestCase):
             [[i["issue"] for i in e["issues"]]
              for e in result["implementers"]], [[], [1]])
 
-    def test_a_herdr_call_ends_with_the_time(self) -> None:
-        """A call that hangs does not hold the command longer."""
+    def test_the_herdr_calls_share_the_time(self) -> None:
+        """The limit binds all calls of the wait together (REV-1 of #285).
+        Three sessions list their agents; each listing takes ``seconds`` of
+        the clock, or all of its time when it has less."""
         self.running(ALFA)
-        limits = []
-        real = HerdrClient.survey
+        for name in ("one", "two"):
+            self.f.herdr_session(name)
+        real = subprocess.run
+        for seconds, during in (
+            (60, [(0, 5)]), (2, [(0, 5), (2, 3), (4, 1)]),
+        ):
+            calls = []
 
-        def survey(client: HerdrClient) -> tuple:
-            limits.append(client._timeout_seconds)
-            return real(client)
+            def slow(command: list, *args: object, **options: object):
+                if command[1:3] == ["session", "list"]:
+                    calls.append((clock.now, options["timeout"]))
+                if command[1:3] == ["agent", "list"]:
+                    given = options["timeout"]
+                    calls.append((clock.now, given))
+                    if given < 45:
+                        clock.now += min(seconds, given)
+                        if seconds > given:
+                            raise subprocess.TimeoutExpired(command, given)
+                return real(command, *args, **options)
 
-        with patch.object(HerdrClient, "survey", survey):
-            self.waited(5)
-        self.assertEqual(sorted(set(limits)), [1, 3, 5, 45])
+            with self.subTest(seconds=seconds):
+                clock = FakeClock()
+                with patch.object(inbox, "time", clock), patch.object(
+                        subprocess, "run", slow):
+                    result = self.here("inbox", "--wait-free", "5")
+                # The session list, then the agent lists; after the wait the
+                # inbox is read as always.
+                self.assertEqual(calls, [(0, 5), *during, *[(5, 45)] * 4])
+                self.assertEqual(self.states(result),
+                                 {ALFA: ("working", False)})
+
+    def test_a_time_that_no_clock_holds(self) -> None:
+        self.f.herdr_settings(
+            implementers=[self.agent(ALFA, status="idle")])
+        clock = FakeClock()
+        with patch.object(inbox, "time", clock):
+            self.here("inbox", "--wait-free", "9" * 310)
+        self.assertEqual(clock.now, 0)
+
+    def test_a_name_that_becomes_wrong_while_it_waits(self) -> None:
+        """An earlier name counts only while it owns an issue."""
+        self.running()
+        self.start(1, "--to", ALFA)
+        self.configure("new")
+        self.running("new-alfa")
+
+        def on_sleep() -> None:
+            if len(clock.sleeps) == 1:
+                self.edit(1, implementer="new-bravo")
+
+        clock = FakeClock(on_sleep)
+        with patch.object(inbox, "time", clock):
+            result = self.here(
+                "inbox", "--wait-free", "3", "--implementer", ALFA,
+                expected=1)
+        self.assertEqual(clock.now, 3)
+        self.assertIn(f"--implementer '{ALFA}' is no Implementer name",
+                      result["error"])
 
     def test_the_value(self) -> None:
         for value in ("0", "-1", "1.5", "two", "", "01"):
@@ -587,6 +644,16 @@ class ReportTests(CoordinatorFixture, unittest.TestCase):
                 self.assertEqual(self.rows(int(severity == "fail")),
                                  [(severity, detail)])
 
+    def test_the_row_stays_when_one_integration_fails(self) -> None:
+        self.f.herdr_settings(implementers=[self.agent(ALFA), self.one()])
+        for name in ("FAKE_HERDR_CLAUDE_INTEGRATION",
+                     "FAKE_HERDR_INTEGRATION"):
+            with self.subTest(name):
+                self.f.env[name] = "outdated"
+                self.assertEqual(self.rows(1), [
+                    ("pass", f"{NAME} in the Herdr session fixture")])
+                del self.f.env[name]
+
     def test_no_row_without_the_entry_or_without_herdr(self) -> None:
         self.f.herdr_settings(session_list_failure=True)
         self.assertEqual(self.rows(1), [])
@@ -651,6 +718,61 @@ class AssignmentContract(CoordinatorFixture):
                 with self.subTest(command=command, name=name):
                     self.assertEqual(
                         f.cli(*command, cwd=f.repo)["coordinator"], name)
+                    # Without the entry the plain output is as before.
+                    plain = f.run([sys.executable, "-m", f.package, *command])
+                    self.assertEqual(plain.returncode, 0, plain.stderr)
+                    self.assertEqual(
+                        '"coordinator"' in plain.stdout, name is not None)
+
+    def merged_unseen(self, *options: str) -> tuple[list[int], str]:
+        """What section 6 of the skill relies on (REV-2 of #285): a pull
+        request is created and merged while no inbox is read. Its numbers
+        among the closing links, and the last line of its body."""
+        f = self.f
+        f.herdr_settings(implementers=[self.agent(ALFA, status="idle")])
+        self.start(1, "--to", ALFA, "--merge", "approved", "--body",
+                   f.write("words.md", "> Merge it."))
+        # In the fake the pull request takes the number of the issue, so the
+        # comments of the issue are read before it exists.
+        started = [c["created_at"] for c in f.cli(
+            "issue", "view", "--issue", "1", cwd=f.repo)["comments"]
+            if c["agent_start"]]
+        self.assertEqual(len(started), 1)
+        self.push(1)
+        f.worktree = self.root / "issue-1"
+        f.cli("pr", "create", "--as", "implementer", "--issue", "1",
+              *options, "--report", f.report)
+        f.review("approved")
+        f.decision(merge_instruction="record", body="")
+        f.cli("pr", "merge", "--as", "implementer", "--pr", "1", cwd=f.repo)
+        if not options:
+            # The fake does not link a pull request by itself.
+            model = f.read_model()
+            model["issues"]["1"]["linked_prs"] = ["1"]
+            f.save_model(model)
+
+        def read(*command: str) -> dict:
+            return f.cli(*command, cwd=f.repo)
+
+        self.assertEqual(
+            [e["issues"] for e in read("inbox")["implementers"]], [[]])
+        found = read("status", "--pr", "1")["pr"]
+        self.assertTrue(found["merged"])
+        self.assertLess(started[0], found["evidence"]["created_at"])
+        links = [
+            link["number"]
+            for issue in read("issue", "list", "--state", "closed")["issues"]
+            if issue["number"] == 1 for link in issue["closed_by"]]
+        return links, found["evidence"]["body"].splitlines()[-1]
+
+    def test_a_merge_that_closed_the_issue_is_linked(self) -> None:
+        self.assertEqual(self.merged_unseen(), ([1], "Closes #1"))
+
+    def test_a_merge_of_a_part_is_linked_nowhere(self) -> None:
+        """``status`` still confirms the number that the Developer gives."""
+        self.assertEqual(
+            self.merged_unseen("--partial", "--task", self.f.task),
+            ([], "Ref #1"))
 
 
 class GitHubTests(AssignmentContract, unittest.TestCase):

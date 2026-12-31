@@ -1014,6 +1014,10 @@ class HerdrClient:
                 f"expected {expected_kind.value!r}"
             )
 
+    def _call_timeout(self) -> float:
+        """How long the call that starts now may take."""
+        return self._timeout_seconds
+
     def _run(
         self,
         arguments: tuple[str, ...],
@@ -1053,7 +1057,7 @@ class HerdrClient:
                 errors="strict" if strict else "replace",
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                timeout=self._timeout_seconds,
+                timeout=self._call_timeout(),
             )
         except subprocess.TimeoutExpired as error:
             command = " ".join(("herdr", *arguments))

@@ -14,6 +14,7 @@ from .forge import Forge
 from .herdr import (
     HerdrAgent,
     HerdrClient,
+    HerdrError,
     SessionAgents,
     format_herdr_error,
     not_running,
@@ -40,19 +41,33 @@ WAITS_FOR = {
 # The state that is shown when several sessions hold an agent of one name:
 # the first one that any of them has.
 STATES = ("blocked", "working", "unknown", "starting", "idle", "done")
-# How often ``--wait-free`` looks again, and how long one Herdr call may take.
+# How often ``--wait-free`` looks again, and the longest wait that it keeps
+# apart from a longer one: a clock cannot add every whole number.
 WAIT_FREE_INTERVAL_SECONDS = 2.0
-HERDR_TIMEOUT_SECONDS = 45.0
+LONGEST_WAIT_SECONDS = 10 ** 9
 
 
 class ReviewerReads(HerdrClient):
     """Keeps each Reviewer as ``status`` read it, so that whether it is
     there and whether it is blocked come from one read (REV-3 of PR #277)."""
 
-    def __init__(self, repository: Repository, timeout: float) -> None:
-        super().__init__(
-            repository.primary, repository=repository, timeout_seconds=timeout)
+    def __init__(
+        self, repository: Repository, deadline: float | None = None,
+    ) -> None:
+        super().__init__(repository.primary, repository=repository)
+        self.deadline = deadline
         self.reviewers: dict[str, dict[str, object] | None] = {}
+
+    def _call_timeout(self) -> float:
+        """No call starts after the deadline, and none runs past it, so
+        several slow sessions share the time that is left (#243)."""
+        usual = super()._call_timeout()
+        if self.deadline is None:
+            return usual
+        left = self.deadline - time.monotonic()
+        if left <= 0:
+            raise HerdrError("the time to wait is over")
+        return min(left, usual)
 
     def get_agent(self, name: str) -> dict[str, object] | None:
         self.reviewers[name] = super().get_agent(name)
@@ -63,10 +78,10 @@ class Sessions:
     """The agents of the running Herdr sessions, from one listing of each."""
 
     def __init__(
-        self, repository: Repository, timeout: float = HERDR_TIMEOUT_SECONDS,
+        self, repository: Repository, deadline: float | None = None,
     ) -> None:
         self.repository = repository
-        self.client = ReviewerReads(repository, timeout)
+        self.client = ReviewerReads(repository, deadline)
         self.found: tuple[SessionAgents, ...] = ()
         try:
             self.found = self.client.survey()
@@ -143,9 +158,9 @@ def wait_free(repository: Repository, seconds: int) -> None:
 
     This reads Herdr and the ownership records, never the forge.
     """
-    deadline = time.monotonic() + seconds
-    while (left := deadline - time.monotonic()) > 0:
-        sessions = Sessions(repository, min(left, HERDR_TIMEOUT_SECONDS))
+    deadline = time.monotonic() + min(seconds, LONGEST_WAIT_SECONDS)
+    while time.monotonic() < deadline:
+        sessions = Sessions(repository, deadline)
         owners = {entry["implementer"] for entry in owned_issues(repository)}
         if not any(map(sessions.busy, sessions.names() - owners)):
             return
@@ -169,8 +184,9 @@ def inbox(
                 " unfinished issue"
             )
     if wait is not None:
+        # The records can change meanwhile, so that all of it is read anew.
         wait_free(repository, wait)
-        owned = owned_issues(repository)
+        return inbox(repository, forge, only)
     if only is not None:
         owned = [entry for entry in owned if entry["implementer"] == only]
     sessions = Sessions(repository)

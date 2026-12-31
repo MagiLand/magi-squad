@@ -655,6 +655,13 @@ def implementer_lines(command: str, result: dict) -> list[str]:
     )]
 
 
+def plain_result(result: dict) -> dict:
+    """What ``status`` and ``issue view`` print without ``--json``: a
+    repository without a Coordinator reads nothing about one (#243)."""
+    return {key: value for key, value in result.items()
+            if key != "coordinator" or value is not None}
+
+
 def coordinator_lines(command: str, result: dict) -> list[str]:
     """The plain output of ``coordinator launch`` and ``notify`` (#243)."""
     if command == "launch":
@@ -663,8 +670,9 @@ def coordinator_lines(command: str, result: dict) -> list[str]:
             f' {result["pane"]} of the Herdr session'
             f' {one_line(result["session"])}, with the kind'
             f' {result["kind"]}.',
-            *(f'The Herdr session {one_line(unread["session"])} could not be'
-              f' read: {one_line(unread["reason"])}'
+            *('A Coordinator may already run in the Herdr session'
+              f' {one_line(unread["session"])}, which could not be read:'
+              f' {one_line(unread["reason"])}'
               for unread in result["unread_sessions"]),
         ]
     if result["sent"]:
@@ -861,7 +869,8 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                         "Merge blocker: " + one_line(entry["message"])
                         + (f' [{entry["flag"]}]' if entry["flag"] else "")
                     )
-            print(json.dumps(result, indent=2, default=json_default))
+            print(json.dumps(
+                plain_result(result), indent=2, default=json_default))
         elif args.group == "events":
             for line in events.report_lines(result):
                 print(line)
@@ -892,7 +901,8 @@ def run(root: argparse.ArgumentParser, args: argparse.Namespace) -> int:
                         f'Comment {c["id"]} by {c["author"]} is the START of'
                         " an assigned issue, not a Developer comment."
                     )
-            print(json.dumps(result, indent=2, default=json_default))
+            print(json.dumps(
+                plain_result(result), indent=2, default=json_default))
         elif (args.group, getattr(args, "command", None)) == (
             "pr", "checks",
         ):

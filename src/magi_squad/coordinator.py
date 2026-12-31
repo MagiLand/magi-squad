@@ -49,6 +49,19 @@ def launch(repository: Repository, agent_args: tuple[str, ...]) -> dict:
     helper that starts it. Nothing has started when this returns."""
     require_primary(repository, "coordinator launch")
     entry = configured(repository, "coordinator launch")
+    try:
+        return checked_launch(repository, entry, agent_args)
+    except (MagiSquadError, OSError) as error:
+        # The checks that both launches share do not all say which one.
+        if str(error).startswith(("coordinator launch", "the Coordinator")):
+            raise
+        raise MagiSquadError(f"coordinator launch: {error}") from error
+
+
+def checked_launch(
+    repository: Repository, entry: CoordinatorConfiguration,
+    agent_args: tuple[str, ...],
+) -> dict:
     client = HerdrClient(repository.primary, repository=repository)
     session, pane = own_pane(client, "coordinator launch")
     unread = []

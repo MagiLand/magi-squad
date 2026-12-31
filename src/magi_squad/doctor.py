@@ -513,13 +513,17 @@ def diagnose(
     if herdr_ok:
         for diagnostic in implementer_diagnostics(config.implementer, client):
             add(diagnostic.check, diagnostic.severity, diagnostic.detail)
-        if config.coordinator is not None:
-            row = coordinator_diagnostic(config.coordinator, client)
-            if row is not None:
-                add(row.check, row.severity, row.detail)
     else:
         add("Implementer identity", "warn", "the Implementers were not"
             " checked, because a Herdr discovery failed")
+    # One role's discovery can fail for its own integration alone; when both
+    # fail, Herdr itself may be unusable, which their rows report.
+    if config.coordinator is not None and not all(
+        isinstance(value, HerdrError) for value in discoveries.values()
+    ):
+        row = coordinator_diagnostic(config.coordinator, client)
+        if row is not None:
+            add(row.check, row.severity, row.detail)
 
     home = Path.home()
     for name in SKILL_NAMES:
