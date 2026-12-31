@@ -632,7 +632,8 @@ def run_in_checkout(
     the lock. Returns the run, and why the checkout stays when it does.
 
     The log's name begins with ``name``. ``announce`` posts the start once
-    the checkout is there; the script does not run when it raises.
+    the checkout is there and holds the script; the script does not run when
+    it raises.
     """
     problem = checkout.remove()
     if problem is not None:
@@ -640,8 +641,8 @@ def run_in_checkout(
     posted = "nothing was posted"
     try:
         clone(checkout, head)
-        check_script(checkout.path, head, script)
         if announce is not None:
+            check_script(checkout.path, head, script)
             posted = "no result was posted"
             announce()
         run = run_script(script, checkout.path, head, environment, name)
