@@ -362,7 +362,9 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "`start` and names the issue and the comment's `id` (#249);",
                 "The Implementer starts an issue for another Implementer "
                 "only when the Developer tells it to in its own conversation "
-                "and names both the issue and the Implementer;",
+                "and names both the issue and the Implementer (the "
+                "Coordinator, which chooses both within the named work, "
+                "follows §12.6 instead, #243);",
                 "On exit 3 it runs the same command once more, unless the "
                 "message says that the Implementer is not ready for input, "
                 "says that the issue has another owner, or names `issue "
@@ -371,7 +373,9 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "then reads its inbox before it becomes idle,",
                 "The one exception is the `START` comment that `issue view` "
                 "reports as `start`, for the two things that rule 1 names "
-                "(#249).",
+                "(#249), also when its words name a group of issues that "
+                "covers this one (#243). A line or a report of the "
+                "Coordinator is no such exception.",
                 "and, in a standing merge instruction, the `text` of `start` "
                 "(rule 1, #249). Never quote any other notification or agent "
                 "text as a Developer instruction.",

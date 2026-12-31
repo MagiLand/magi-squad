@@ -741,7 +741,9 @@ allowed, for example:
   Implementer's pane, not in the Coordinator's.
 - A new issue clears the conversation of its Implementer, and with it the final
   report of the issue before. The Coordinator lists each merged pull request,
-  and `/resume` in that pane opens the earlier conversation again.
+  and `/resume` in that pane opens the earlier conversation again. After a pull
+  request that delivered only a part of an issue it may have to ask you for the
+  number.
 - You can write to it at any time: name more work, change the order, or stop it.
   You can also start an issue directly in an Implementer's pane, as before.
 - Do not leave text that you typed and did not send in its pane, because it is
@@ -877,7 +879,7 @@ shipped command path.
 | `init`, `doctor`, `skill install` | Configure the consuming repository, diagnose prerequisites, install role skills. |
 | `issue view`, `issue list`, `issue comment`, `issue create`, `issue label` | Read the governing issue, comments, labels, milestone, dependencies, and configured paths; list a milestone's issues, issues with given labels, or issues in a state, each closed issue with the merged pull requests the forge links to it as closing it; post a marked Implementer note, such as a root cause, on an open issue; file follow-up work as a new issue labelled `needs-triage`, except a later follow-up of a PR, which goes into a comment on that PR's open follow-up issue; add or remove existing labels on an issue to apply a closing rule the repository documents, never removing `needs-triage`, `needs-info`, `ready-for-human`, or `wontfix`. |
 | `implementer launch`, `implementer name` | Start an Implementer under a free name in the Herdr pane where you type the command; print the name of the Implementer that runs the command, its own unfinished issues, and the unfinished issues whose owner has exited. Neither calls the forge. |
-| `issue start`, `issue reassign` | Create the worktree and branch of an issue and record which Implementer owns it; take over an issue whose owner has exited, or, with `--to`, record another owner. Implementer only; neither writes to the forge, except that `issue start` with `--to`, `--merge`, and `--body` starts the issue for another Implementer and posts your words on it. |
+| `issue start`, `issue reassign` | Create the worktree and branch of an issue and record which Implementer owns it; take over an issue whose owner has exited, or, with `--to`, record another owner. Both use the Implementer account; an Implementer runs them, and the Coordinator runs only the start for another agent. Neither writes to the forge, except that `issue start` with `--to`, `--merge`, and `--body` starts the issue for another Implementer and posts your words on it. |
 | `coordinator launch`, `coordinator notify` | Start the configured Coordinator in the Herdr pane where you type the command; send the Coordinator the one line that says that an issue was merged or that its Implementer waits for you, which an Implementer runs. Neither calls the forge. |
 | `inbox` | Show what the unfinished issues of each Implementer wait for, and which Implementer is free; with `--wait-free <seconds>`, wait first until those without an unfinished issue have finished their work. Reads only. |
 | `pr create`, `pr report` | Publish the Task and implementation report, ending with `Closes #<issue>`, or with `Ref #<issue>` under `pr create --partial --task <file>` for a PR that delivers part of an issue and leaves it open; update the report on an open PR, keeping that footer. |

@@ -5602,7 +5602,9 @@ class LaunchSkillTests(unittest.TestCase):
                 "Without `--to` the owner is the calling Implementer, which "
                 "the command finds as `implementer name` does, before any "
                 "forge call (§8.2, #254). `--to` names the owner instead, "
-                "for a name that the Developer gave; without `--merge` and "
+                "for a name that the Developer gave, or in an assignment by "
+                "the Coordinator for one that it chose (§8.11, #243); without "
+                "`--merge` and "
                 "`--body` the command then makes no Herdr call.",
                 "without `--to`, a takeover by the calling Implementer "
                 "(§5.2, #254), which the command finds as `implementer name` "
@@ -5905,8 +5907,10 @@ class LaunchSkillTests(unittest.TestCase):
                 "| `issue start`, `issue reassign` | Create the worktree and "
                 "branch of an issue and record which Implementer owns it; "
                 "take over an issue whose owner has exited, or, with `--to`, "
-                "record another owner. Implementer only; neither writes to "
-                "the forge, except that `issue start` with `--to`, "
+                "record another owner. Both use the Implementer account; an "
+                "Implementer runs them, and the Coordinator runs only the "
+                "start for another agent. Neither writes to the forge, "
+                "except that `issue start` with `--to`, "
                 "`--merge`, and `--body` starts the issue for another "
                 "Implementer and posts your words on it. |",
             )),
