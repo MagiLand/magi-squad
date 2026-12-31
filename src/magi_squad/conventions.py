@@ -1162,6 +1162,10 @@ def derive(
         elif parsed and parsed.kind == "final_run":
             # Like a local CI result, only merge_blockers reads it (#273).
             try:
+                # Git would read a short ID as the commit that it begins.
+                if len(parsed.fields["head"]) != len(pr.head):
+                    raise MagiSquadError(
+                        "head is no full commit ID of this repository")
                 script = read_final_run_script(comment.body)
             except MagiSquadError as error:
                 diagnostic("malformed", comment, str(error))

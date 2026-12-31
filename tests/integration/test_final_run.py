@@ -6,9 +6,10 @@ needs no run of its own is seeded as the comments that a run would post.
 """
 
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import chdir, contextmanager, redirect_stderr
 from datetime import datetime, timedelta, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -28,7 +29,7 @@ from tests.integration.test_ci_checks import check_run, forgejo_status
 
 add_src_to_path()
 
-from magi_squad import final_run, local_ci  # noqa: E402
+from magi_squad import cli, final_run, local_ci  # noqa: E402
 from magi_squad.forge import make_forge  # noqa: E402
 from magi_squad.initialization import (  # noqa: E402
     GateError, MagiSquadError, load_initialized_repository,
@@ -851,6 +852,25 @@ class FinalRunContract:
         self.record("failed", script="scripts/é")
         self.state("failed")
 
+    def test_a_short_commit_id_names_no_commit(self) -> None:
+        class Fixture(self.fixture):
+            def git(self, *arguments: str, **options: object) -> str:
+                self.env["GIT_DEFAULT_HASH"] = "sha256"
+                return super().git(*arguments, **options)
+
+        self.fixture = Fixture
+        self.setUp()
+        self.assertEqual(len(self.head), 64)
+        self.approve()
+        for result in ("started", "failed", "passed"):
+            self.record(result, head=self.head[:40])
+        state = self.state(None)
+        self.assertEqual([d["kind"] for d in state["diagnostics"]],
+                         ["malformed"] * 3)
+        self.merge(expected=4)
+        self.record("passed")
+        self.assertTrue(self.merge()["merged"])
+
     # The permission for another run (criterion 11).
 
     def test_the_permission_is_refused_when_nothing_asks_for_it(self) -> None:
@@ -1111,12 +1131,15 @@ class FinalRunContract:
             for status, word in ((1, "failed"), (0, "passed")):
                 with self.subTest(name=name, word=word):
                     self.plan(f"exit {status}")
-                    with self.in_process() as (repository, forge), patch(
+                    error = io.StringIO()
+                    with self.in_process(), patch(
                         f"magi_squad.{name}", side_effect=OSError("full"),
-                    ), self.assertRaisesRegex(
-                        MagiSquadError, f"the script {word}.*full",
-                    ):
-                        self.direct(repository, forge)
+                    ), chdir(self.f.worktree), redirect_stderr(error):
+                        status = cli.main(["pr", "final-run", "--as",
+                                           "implementer", "--pr", "1"])
+                    self.assertEqual(status, 1)
+                    self.assertRegex(error.getvalue(),
+                                     f"^error: .*the script {word}.*full")
         self.assertEqual(set(self.records()), {"started"})
 
     @unittest.skipIf(os.geteuid() == 0, "root removes the locked directory")
@@ -1253,6 +1276,32 @@ class ScriptTests(unittest.TestCase):
                             "PATH": f"{root}:{os.environ['PATH']}"})
                     self.assertEqual(result.returncode, 2, result.stdout)
                     self.assertIn("exit 7", result.stdout)
+
+    def test_no_inherited_python_setting_replaces_the_runner(self) -> None:
+        for name, value in (("PYTHON", "python3 -V"), ("PYTHON", "true"),
+                            ("PYTHONOPTIMIZE", "1")):
+            with self.subTest(name=name, value=value), \
+                    tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                script = self.copy(root, "")
+                shutil.copy(PROJECT_ROOT / "Makefile", root / "repo/Makefile")
+                (script.parent / "run-test-files").write_text(
+                    "import sys\nopen('ran', 'w').write(' '.join("
+                    "sys.argv[1:]))\nassert False, 'a failing test'\n")
+                (root / "uv").write_text(
+                    '#!/bin/sh\n[ "$1" = venv ] || exit 0\n'
+                    "mkdir -p .venv/bin\n"
+                    f"printf '#!/bin/sh\\nexec {sys.executable} \"$@\"\\n'"
+                    " > .venv/bin/python\nchmod +x .venv/bin/python\n")
+                (root / "uv").chmod(0o755)
+                result = subprocess.run(
+                    [str(script)], cwd=root, shell=False, check=False,
+                    capture_output=True, text=True, env={
+                        **os.environ, name: value,
+                        "PATH": f"{root}:{os.environ['PATH']}"})
+                self.assertEqual(result.returncode, 2, result.stdout)
+                self.assertIn("a failing test", result.stderr)
+                self.assertEqual((root / "repo/ran").read_text(), "--jobs 6")
 
     def test_a_relative_call_stays_in_its_repository(self) -> None:
         with tempfile.TemporaryDirectory() as folder:

@@ -1442,7 +1442,9 @@ wait. Record the answer as section 7 says: `--kind final-run` for one more run,
 merge.
 
 **After an end without a result.** The command exits 1, or it was interrupted.
-Read `status` first, and use a result that is there. Otherwise:
+Read `status` first, and use the result of this run when it is there. It is
+there only when `record` in `final_run` is another one than before the run: the
+result of an earlier run stays in `record` until then. Otherwise:
 
 - When the error says that the script failed, treat it as `failed`, as above,
   although the tool has no failure on record and would start another run. An

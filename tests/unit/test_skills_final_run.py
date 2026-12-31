@@ -118,7 +118,9 @@ SKILLS = {
         "more run, `--kind ci-exception` for the merge without a pass.",
         "Neither is an instruction to merge.",
         # Point 6: after an end without a result.
-        "Read `status` first, and use a result that is there.",
+        "Read `status` first, and use the result of this run when it is "
+        "there. It is there only when `record` in `final_run` is another one "
+        "than before the run:",
         "- When the error says that the script failed, treat it as `failed`, "
         "as above, although the tool has no failure on record and would "
         "start another run. An earlier `ci-exception` does not count then, "
@@ -362,6 +364,15 @@ SPEC = (
      "`local_ci` (#236), `final_run` (#273), capabilities,"),
     ("## 14. ", "## 15. ",
      "and `pr final-run` is not run again when its script failed (#273) |"),
+    ("### 7.1 ", "### 7.2 ",
+     "A comment whose `head` has another length than the IDs of the "
+     "repository is malformed."),
+    ("### 7.10 ", "## 8. ",
+     "uses the result of this run when it is there, which is so only when "
+     "`record` (§7.9) is another one than before the run."),
+    ("## 14. ", "## 15. ",
+     "uses the result of this run when it is there, not that of an earlier "
+     "one;"),
 )
 DOCUMENTS = {
     "docs/events.md": (
