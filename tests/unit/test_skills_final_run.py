@@ -270,6 +270,9 @@ SPEC = (
     ("5. **Two-axis review [adapted]", "6. **",
      "a final run follows the approval, so a missing one is no finding, and "
      "the Reviewer does not run it."),
+    ("6. **Severity and follow-up policy", "7. **Publish",
+     "`hold-release`, `ci-exception`, or `final-run` decision, is a design "
+     "decision or permission"),
     ("## 14. ", "## 15. ",
      "| Final run interrupted or killed (#273) |"),
     ("## 14. ", "## 15. ",
@@ -338,7 +341,9 @@ class FinalRunTextTests(unittest.TestCase):
         spec = (PROJECT_ROOT / "docs/magi-squad-spec.md").read_text()
         for start, end, rule in SPEC:
             if start[0].isdigit():
-                part = "### 12.3 " if "Two-axis" in start else "### 12.2 "
+                part = (
+                    "### 12.3 " if "7. **Publish" == end
+                    or "Two-axis" in start else "### 12.2 ")
                 text = section(spec, "\n" + part, "\0")
             else:
                 text = spec

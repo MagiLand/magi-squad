@@ -1388,9 +1388,9 @@ the command as soon as `merge_blockers` lists a `final_run` entry with the
 the entry's `result` is `failed`, run it only while `another_run_allowed` in
 `final_run` is `true`; otherwise “After `failed`” below applies. Start no run
 while a `ci-exception` that still counts covers the `final_run` entry, because a
-failure would end the Developer's permission. Do not wait for a merge instruction or for the
-release of a hold, and do not ask the Developer. With a moved base, look at the
-next paragraph first.
+failure would end the Developer's permission. Do not wait for a merge
+instruction or for the release of a hold, and do not ask the Developer. With a
+moved base, look at the next paragraph first.
 
 **The order with a base update.** An update always needs the conditions of “When
 to update” below. A `final_run` entry then keeps you from the update only as

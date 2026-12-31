@@ -184,7 +184,8 @@ SPEC_RULES = {
     ),
     ("### 12.3 ", "6. **Severity", "7. **Publish"): (
         "Neither standing decision line, nor a `task-approval`, "
-        "`hold-release`, or `ci-exception` decision, is a design decision",
+        "`hold-release`, `ci-exception`, or `final-run` decision, is a design "
+        "decision",
     ),
 }
 # What the CLI does no longer: it reads the checks at the merge.
