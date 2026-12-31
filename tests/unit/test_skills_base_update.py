@@ -118,12 +118,15 @@ SKILL = {
         "- For any other CI entry, do not wait and ask nothing before the "
         "update, because the checks run again at the new head. A "
         "`ci-exception` or a local pass for the old head does not count "
-        "there. When an entry blocks the merge at the new head too, the "
-        "points above apply to it anew.",
-        "- When the repository asks for another test run after the approval "
-        "and CI has passed at the approved head, that run comes before the "
-        "update. When CI has not passed there, the update comes first, and "
-        "the run follows at the new head once CI has passed there.",
+        "there; only for a `final_run` entry does a `ci-exception` count "
+        "until the next result. When an entry blocks the merge at the new "
+        "head too, the points above apply to it anew.",
+        "- When `final_run` in `status --json` is not `null`, “The order with "
+        "a base update” above decides about the run after the approval. "
+        "Otherwise, when the repository asks for another test run after the "
+        "approval and CI has passed at the approved head, that run comes "
+        "before the update. When CI has not passed there, the update comes "
+        "first, and the run follows at the new head once CI has passed there.",
         # Point 3: the update.
         "1. Note `approval.reviewed_head`. 2. Fetch the base branch and "
         "merge it into the PR branch as “How to merge the base branch” in "
@@ -282,9 +285,9 @@ DOCUMENTS = {
         "When Git's default text merge of the two has no conflict and the "
         "new head has exactly its content, the new head is a *base update*. "
         "Merge drivers, attributes, and settings change nothing about that:",
-        "Your release of a "
-        "hold and the approval count for it too, no review is used, and only "
-        "the checks at the new head still have to pass.",
+        "Your release of a hold and the approval count for it too, no review "
+        "is used, and only the checks at the new head still have to pass, and "
+        "a final run if one is needed and has not passed yet.",
         "when the merged one differs from it only by base updates, the "
         "report says so.",
     ),

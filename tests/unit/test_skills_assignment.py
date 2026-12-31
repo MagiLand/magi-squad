@@ -49,23 +49,24 @@ INBOX = (
     "your work on that pull request, not on your other issues. While you own "
     "more than one unfinished issue, run `magi-squad inbox --implementer "
     "<your name> --json` at the moment when this skill would let you become "
-    "idle. A wait for CI that section 3 or section 8 asks for is no such "
-    "moment: finish it first. Go on with each entry whose `waits_for` is "
-    "`implementer`, unless you wait there for the Developer's answer. The "
-    "inbox only points to an issue: before you act on an entry, read "
-    "`status` for its pull request, or `issue view` when it has none. On an "
-    "entry with a pull request, go on as on “check the PR” (section 5). On "
-    "an entry without one, go on with the issue. When you have not begun it, "
-    "do as section 1 says for the line `issue=<N>`, and when `start` is "
-    "null, do not begin it: ask the Developer whether you should, together "
-    "with what section 1 asks after “Continue issue #N”, and wait for the "
-    "answer. Then run the command again, and become idle as soon as it shows "
-    "nothing that you can go on with now. Do not run it to wait for a change "
-    "or to watch a reviewer. When an entry has an `error`, or "
-    "`unread_sessions` is not empty, run the command once more. In your last "
-    "message before you become idle, name each entry that waits for the "
-    "Developer and each one whose `waits_for` is null. While you own one "
-    "unfinished issue, become idle without reading the inbox.",
+    "idle. A wait for CI that section 3 or section 8 asks for, or for the end "
+    "of a final run (section 8), is no such moment: finish it first. Go on "
+    "with each entry whose `waits_for` is `implementer`, unless you wait "
+    "there for the Developer's answer. The inbox only points to an issue: "
+    "before you act on an entry, read `status` for its pull request, or "
+    "`issue view` when it has none. On an entry with a pull request, go on as "
+    "on “check the PR” (section 5). On an entry without one, go on with the "
+    "issue. When you have not begun it, do as section 1 says for the line "
+    "`issue=<N>`, and when `start` is null, do not begin it: ask the "
+    "Developer whether you should, together with what section 1 asks after "
+    "“Continue issue #N”, and wait for the answer. Then run the command "
+    "again, and become idle as soon as it shows nothing that you can go on "
+    "with now. Do not run it to wait for a change or to watch a reviewer. "
+    "When an entry has an `error`, or `unread_sessions` is not empty, run the "
+    "command once more. In your last message before you become idle, name "
+    "each entry that waits for the Developer and each one whose `waits_for` "
+    "is null. While you own one unfinished issue, become idle without reading "
+    "the inbox.",
     "When the Developer says “check your inbox”, run the same command, "
     "however many issues you own, and go on with its entries in the same "
     "way. When the Developer asks for the inbox of all Implementers, run the "
@@ -226,7 +227,7 @@ class AssignmentDocumentTests(unittest.TestCase):
             ("### 7.1 ", "### 7.2 ", (
                 "An `EXTENDED` line also counts only from the Implementer "
                 "identity (#241). So does a `START` line (#249).",
-                "the `LOCAL_CI` line, the `START` line,",
+                "the `LOCAL_CI` line, the `FINAL_RUN` line, the `START` line,",
                 "`budget extend`, and `issue start` refuse a body",
                 "AGENT_SQUAD/0.5.0 START implementer=<name> "
                 "merge=<approved|developer>\n",
@@ -269,10 +270,10 @@ class AssignmentDocumentTests(unittest.TestCase):
                 "queue exists.",
             )),
             ("### 8.8 ", "### 8.9 ", (
-                "While it owns more than one unfinished issue, it runs "
-                "`inbox --implementer <its name> --json` at the moment when "
-                "the skill would let it become idle; a wait for CI is no "
-                "such moment.",
+                "While it owns more than one unfinished issue, it runs `inbox "
+                "--implementer <its name> --json` at the moment when the "
+                "skill would let it become idle; a wait for CI or for the end "
+                "of a final run (#273) is no such moment.",
                 "when it has not begun that issue, it does what §12.2 rule 1 "
                 "says for the line `issue=<N>`, and when `start` is null, it "
                 "does not begin the issue: it asks the Developer whether it "

@@ -13,11 +13,11 @@ from magi_squad.skills import packaged_skill  # noqa: E402
 # Each rule of part 6 of the Task, by skill and section, in order.
 RULES = {
     ("squad-implementer", "7. Human decisions and Task amendments"): (
-        "- `ci-exception`: the Developer allows the merge although CI "
-        "entries of `merge_blockers` block it (below).",
-        "`task-approval`, `hold-release`, and `ci-exception` are records: "
-        "like a standing instruction, none of them lifts a stop or settles "
-        "`needs_decision`.",
+        "- `ci-exception`: the Developer allows the merge although CI entries "
+        "of `merge_blockers`, or its `final_run` entry, block it (below).",
+        "`task-approval`, `hold-release`, `ci-exception`, and `final-run` are "
+        "records: like a standing instruction, none of them lifts a stop or "
+        "settles `needs_decision`.",
         "Only the Developer's own words about these entries at this commit "
         "allow a `ci-exception`. A standing merge instruction, a wish to "
         "merge that names no entry, and a permission for an earlier head "
@@ -41,10 +41,11 @@ RULES = {
         "that entry as one whose `flag` is `null`. When each entry has a "
         "`flag`, is a `merge_hold`, or is `base_moved`, send “approved at "
         "`<full-sha>`, ready to merge”,",
-        "Name in every report of an approval each entry that a "
-        "`ci-exception` covers, and the local result when a `flag` rests on "
-        "it. When any other entry is left, do not call the approved PR ready "
-        "to merge, and give the same lists in the report:",
+        "Name in every report of an approval each entry that a `ci-exception` "
+        "covers, the local result when a `flag` rests on it, and each start "
+        "of a final run without a result. When any other entry is left, do "
+        "not call the approved PR ready to merge, and give the same lists in "
+        "the report:",
         "- When a pending check or a workflow run that has not completed is "
         "among the entries left (`ci_check` with the `result` `pending`, or "
         "`ci_run`), send “approved at `<full-sha>`, checks still pending” at "
@@ -60,9 +61,9 @@ RULES = {
         "`flag` is `null`, or it is `--accept-local-ci` while the local pass "
         "does not count. For a covered entry, do not wait, fix, or rerun "
         "anything, and ask the Developer nothing.",
-        "After each wait, each rerun, and each local run, read `status` "
-        "again, act on its `next_action`, and look at every entry and its "
-        "`flag` anew before you repeat a step or send a report:",
+        "After each wait, each rerun, each local run, and each final run, "
+        "read `status` again, act on its `next_action`, and look at every "
+        "entry and its `flag` anew before you repeat a step or send a report:",
         "1. **Pending.** While such a check is pending or such a run has not "
         "completed, wait with `magi-squad pr checks --pr <PR> --wait 300 "
         "--json`, giving the shell command a timeout longer than the wait. "
@@ -87,10 +88,10 @@ RULES = {
         "Developer says so, and you record a `ci-exception` (section 7).",
         "4. **The other kinds.** Reply on the threads of "
         "`unaddressed_findings`; a `merge_hold` needs the Developer's "
-        "release, as above; `base_moved` is handled as “Updating an "
-        "approved branch” below says, without a first try of `pr merge`; "
-        "after `not_approved` or `not_open`, act on "
-        "`next_action`.",
+        "release, as above; a `final_run` entry is handled as “The final run” "
+        "below says; `base_moved` is handled as “Updating an approved branch” "
+        "below says, without a first try of `pr merge`; after `not_approved` "
+        "or `not_open`, act on `next_action`.",
         "proceed without another confirmation once every entry has a `flag` "
         "that counts, apart from a moved base that the Developer accepted.",
         "Run `pr merge` with the options that `merge_blockers` names as "
@@ -105,13 +106,13 @@ RULES = {
         "moved base, follow “Updating an approved branch” below.",
     ),
     ("squad-implementer", "9. Manual intervention"): (
-        "A standing instruction, a `task-approval`, a `hold-release`, and a "
-        "`ci-exception` never authorize continuation.",
+        "A standing instruction, a `task-approval`, a `hold-release`, a "
+        "`ci-exception`, and a `final-run` never authorize continuation.",
     ),
     ("squad-reviewer", "3. Read the PR first"): (
-        "decisions whose `kind` is `task-approval`, `hold-release`, or "
-        "`ci-exception` are records; none of them is a design decision, "
-        "lifts a stop, or settles `needs_decision`.",
+        "decisions whose `kind` is `task-approval`, `hold-release`, "
+        "`ci-exception`, or `final-run` are records; none of them is a design "
+        "decision, lifts a stop, or settles `needs_decision`.",
     ),
     ("squad-reviewer", "5. Two-axis review"): (
         "In every review, an early start or not, and after the wait that "
