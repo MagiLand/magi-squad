@@ -1314,17 +1314,20 @@ class ScriptTests(unittest.TestCase):
                 self.assertEqual((root / "repo/ran").read_text(), "--jobs 6")
 
     def test_it_stops_when_the_settings_cannot_be_listed(self) -> None:
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            script = self.copy(root, ": > ran")
-            (root / "sed").write_text("#!/bin/sh\nexit 1\n")
-            (root / "sed").chmod(0o755)
-            result = subprocess.run(
-                [str(script)], cwd=root, shell=False, check=False,
-                capture_output=True, env={
-                    **os.environ, "PATH": f"{root}:{os.environ['PATH']}"})
-            self.assertEqual(result.returncode, 1)
-            self.assertFalse((root / "repo/ran").exists())
+        for name, status in (("env", 1), ("sed", 1), (None, 0)):
+            with self.subTest(name=name), \
+                    tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                script = self.copy(root, ": > ran")
+                if name is not None:
+                    (root / name).write_text("#!/bin/sh\nexit 1\n")
+                    (root / name).chmod(0o755)
+                result = subprocess.run(
+                    [str(script)], cwd=root, shell=False, check=False,
+                    capture_output=True, env={
+                        **os.environ, "PATH": f"{root}:{os.environ['PATH']}"})
+                self.assertEqual(result.returncode, status, result.stderr)
+                self.assertEqual((root / "repo/ran").exists(), name is None)
 
     def test_a_relative_call_stays_in_its_repository(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
