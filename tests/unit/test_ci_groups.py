@@ -60,7 +60,7 @@ JOBS = {
 """,
     "macos": MACOS_CONDITION + """\
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
 """ + PARTS.format(python="3.12"),
 }
 
@@ -164,6 +164,8 @@ class CILayoutTests(unittest.TestCase):
                 "github.event_name == 'pull_request'"),
             "macos with a missing part": edited(
                 macos, "[1, 2, 3, 4]", "[1, 2, 4]"),
+            "other macos time limit": edited(
+                macos, "timeout-minutes: 30", "timeout-minutes: 15"),
             "no macos job": edited(workflow, macos, ""),
             "unknown extra job": workflow + lint.replace(
                 "  lint:", "  format:", 1),

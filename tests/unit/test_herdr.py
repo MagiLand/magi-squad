@@ -131,7 +131,9 @@ class HandoffTemplateTests(unittest.TestCase):
 class PaneDirectoryTests(unittest.TestCase):
     """#175: a directory Herdr reports either is in the checkout, is not,
     or cannot be placed, and then the checkout is kept. Every case reads a
-    real tree; nothing about the file system is patched."""
+    real tree; nothing about the file system is patched, except that
+    test_longest_path_is_placed_without_the_name_o_search hides a name of
+    ``os``."""
 
     def setUp(self) -> None:
         temporary = tempfile.TemporaryDirectory()
@@ -369,6 +371,14 @@ class PaneDirectoryTests(unittest.TestCase):
                         caught.exception.errno, errno.ENAMETOOLONG)
                     self.assertIs(self.inside(path), expected)
         self.assertEqual(len(os.listdir("/dev/fd")), open_before)
+
+    @unittest.skipUnless(sys.platform == "darwin", "the fallback is for macOS")
+    def test_longest_path_is_placed_without_the_name_o_search(self) -> None:
+        """#289: a Python built with an older SDK has no os.O_SEARCH. The
+        patch also works, and restores ``os``, where the name never was."""
+        with patch.dict(vars(os)):
+            vars(os).pop("O_SEARCH", None)
+            self.test_directory_with_the_longest_path_is_placed()
 
     def dangling(self) -> Path:
         link = self.root / "nowhere"

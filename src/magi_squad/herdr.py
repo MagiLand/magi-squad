@@ -13,6 +13,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 
 from .initialization import (
     AgentKind,
@@ -1240,7 +1241,11 @@ def _directories_above(spelling: str) -> Iterator[os.stat_result]:
     from the last directory itself, which is opened for that with no more
     than the right to search it (REV-15 of PR #269).
     """
-    search = getattr(os, "O_PATH", getattr(os, "O_SEARCH", os.O_RDONLY))
+    # macOS has O_SEARCH, but a Python that was built with an older SDK does
+    # not name it. The number is its value there, O_EXEC | O_DIRECTORY in
+    # sys/fcntl.h; O_RDONLY would also need the right to read (#289).
+    unnamed = 0x40100000 if sys.platform == "darwin" else os.O_RDONLY
+    search = getattr(os, "O_PATH", getattr(os, "O_SEARCH", unnamed))
     handle: int | None = None
     try:
         while True:

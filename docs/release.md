@@ -270,7 +270,8 @@ request.
 The Developer runs these steps, or an agent session that the Developer
 instructs, each step on the Developer's instruction. They are not part of the
 Implementer skill, whose work ends with its report after the merge. Run them
-in this order, in one shell, from the primary checkout, with `version` set.
+in this order, except where a step says otherwise, in one shell, from the
+primary checkout, with `version` set.
 
 ### Step 1. Run the tests at the merge commit
 
@@ -287,8 +288,11 @@ git show --no-patch --format='%H %s' "${merge:?no commit on main sets $version}"
 ```
 
 A push to `main` starts no run, so start a run of the test workflow by hand.
-It includes the macOS jobs, which do not run on pull requests. The run must
-test exactly the merge commit, and a run started from `main` tests the newest
+The release needs every job of the run to pass except the `macos` jobs. It
+does not wait for those or depend on their result, because GitHub often has no
+macOS runner free for this repository
+([#289](https://github.com/MagiLand/magi-squad/issues/289)). The run must test
+exactly the merge commit, and a run started from `main` tests the newest
 commit there. Look whether `main` has moved on since the merge:
 
 ```bash
@@ -318,14 +322,24 @@ already exists at another commit. Leave such a branch alone, and stop until
 the Developer decides. A branch that is already at the merge commit, for
 example from an earlier attempt, is used as it is.
 
-Then check that this run tests the merge commit, and wait for it:
+Then check that this run tests the merge commit, and wait for its jobs other
+than `macos`:
 
 ```bash
 run=${url##*/}
 tested=$(gh run view "${run:?gh printed no URL of a run}" \
   --repo MagiLand/magi-squad --json headSha --jq .headSha)
 if [ "$tested" = "$merge" ]; then
-  gh run watch "$run" --repo MagiLand/magi-squad --exit-status
+  while state=$(gh run view "$run" --repo MagiLand/magi-squad --json jobs --jq '
+      [.jobs[] | select(.name | startswith("macos") | not)
+        | if .status == "completed" then .conclusion else "pending" end]
+      | if any(. != "success" and . != "pending") then "failed"
+        elif length > 0 and all(. == "success") then "passed"
+        else "pending" end') && [ "$state" = pending ]; do
+    sleep 20
+  done
+  echo "jobs other than macos: ${state:-unknown}"
+  [ "$state" = passed ]
 else
   echo "run $run tests ${tested:-an unknown commit}, not $merge" >&2
   false
@@ -345,15 +359,27 @@ gh run list --repo MagiLand/magi-squad --workflow test.yml \
   --json databaseId,createdAt,headBranch
 ```
 
-Go on only when `gh run watch` exits 0. A job that was cancelled at its timeout
-without ever getting a runner points to a runner shortage, not a defect; rerun
-the failed jobs with
-`gh run rerun "$run" --repo MagiLand/magi-squad --failed` and watch again.
-Any other failure stops the release until the Developer decides how to fix
-it.
+Go on only when the commands print `jobs other than macos: passed`. When they
+print `unknown`, or name “an unknown commit”, `gh` could not read the run:
+repeat them from `tested=` on. When they still wait after half an hour, stop
+them and look at the run.
 
-If you made the temporary branch, delete it once the run has ended and needs
-no rerun:
+When they print `failed`, look at the failed job. A job that was cancelled at
+its timeout without ever getting a runner points to a runner shortage, not a
+defect. Then start a new run at the merge commit in the same way, and repeat
+the commands for it. Do not rerun the failed jobs: GitHub accepts a rerun only
+after the whole run has ended, so it would wait for the `macos` jobs. Any
+other failure of these jobs stops the release until the Developer decides how
+to fix it.
+
+Once each run that you started has ended, tell the Developer about each
+`macos` job in which a test failed, or which got a runner and then reached its
+time limit. Neither stops the release by itself, and a `macos` job that never
+got a runner needs nothing. This report, and the deletion of the temporary
+branch below, may come after the later steps.
+
+If you made the temporary branch, delete it once each run that you started
+from it has ended:
 
 ```bash
 git push --force-with-lease="refs/heads/$branch:$merge" \
@@ -459,9 +485,9 @@ package.
 
 ## 4. What a release does not do
 
-A release is not a release acceptance. A merged release pull request, a
-passing run at the merge commit, a tag, and a release page establish the
-published version and its deterministic checks, not live behavior. Whether a
-release is accepted is the Developer's separate decision, made on the recorded
-evidence, as the [README](../README.md) and the
+A release is not a release acceptance. A merged release pull request, passing
+`test` and `lint` jobs at the merge commit, a tag, and a release page
+establish the published version and its deterministic checks, not live
+behavior. Whether a release is accepted is the Developer's separate decision,
+made on the recorded evidence, as the [README](../README.md) and the
 [workflow verification](workflow-verification.md) document already say.
