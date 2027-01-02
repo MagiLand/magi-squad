@@ -2779,7 +2779,7 @@ Cite experiment IDs and versioned source paths for server claims. Preserve obser
 
 - `test` runs on every trigger, on Ubuntu with Python 3.11 and a limit of 10 minutes. It is a matrix over the parts 1 to 4 with `fail-fast: false`, and each of its jobs runs `python scripts/run-test-files --part <i>/4`, which runs as many test files at once as the runner has processors.
 - `lint` runs on every trigger, installs the pinned pycodestyle, and runs `make lint`.
-- `macos` runs the same four parts on macOS with Python 3.12 and a limit of 15 minutes, only on the schedule and on a manual run. A release starts such a run by hand ([release procedure](release.md)).
+- `macos` runs the same four parts on macOS with Python 3.12 and a limit of 30 minutes, only on the schedule and on a manual run. A release starts such a run by hand and needs only its `test` and `lint` jobs to pass ([release procedure](release.md)).
 
 No file assigns a test file to a part, so a new test file needs no entry anywhere. The guard test `tests/unit/test_ci_groups.py` accepts exactly this layout and fails for any other trigger, concurrency setting, job, job condition, or list of parts. Preserve the current Python 3.11 Ubuntu and Python 3.12 macOS guards and existing action/runner choices.
 
